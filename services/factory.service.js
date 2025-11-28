@@ -1,0 +1,225 @@
+const MaterialAvailable = require('../models/MaterialAvailable.model');
+const FactoryProduct = require('../models/FactoryProduct.model');
+const CitizenReport = require('../models/CitizenReport.model');
+const { createNotification } = require('../utils/notifications');
+const cloudinary = require('../config/cloudinary');
+
+// Get available materials
+exports.getAvailableMaterials = async (filters = {}) => {
+  const query = { status: 'disponible' };
+
+  if (filters.material) {
+    query.material = filters.material;
+  }
+
+  const materials = await MaterialAvailable.find(query)
+    .populate('ztt', 'name zttInfo location')
+    .populate('zttEntry')
+    .sort({ createdAt: -1 });
+
+  return materials;
+};
+
+// Request material pickup
+exports.requestPickup = async (materialId, factoryId) => {
+  const material = await MaterialAvailable.findById(materialId);
+
+  if (!material) {
+    throw new Error('Material not found');
+  }
+
+  if (material.status !== 'disponible') {
+    throw new Error('Material is not available');
+  }
+
+  material.status = 'réservé';
+  material.reservedBy = {
+    factory: factoryId,
+    reservedDate: new Date(),
+    pickupRequestDate: new Date()
+  };
+  await material.save();
+
+  // Notify ZTT
+  await createNotification(
+    material.ztt,
+    'pickup_request',
+    'Demande de récupération',
+    `Une usine a demandé la récupération de matières`,
+    { type: 'material', id: material._id },
+    'high',
+    `/ztt/materials/${material._id}`
+  );
+
+  return material;
+};
+
+// Mark material as recovered
+exports.markRecovered = async (materialId, factoryId) => {
+  const material = await MaterialAvailable.findById(materialId);
+
+  if (!material) {
+    throw new Error('Material not found');
+  }
+
+  if (material.reservedBy.factory.toString() !== factoryId.toString()) {
+    throw new Error('Not authorized');
+  }
+
+  material.status = 'récupéré';
+  material.recoveredBy = {
+    factory: factoryId,
+    recoveredDate: new Date()
+  };
+  await material.save();
+
+  // Update related report
+  const zttEntry = await require('../models/ZTTEntry.model').findById(material.zttEntry);
+  if (zttEntry) {
+    const report = await CitizenReport.findById(zttEntry.report);
+    if (report) {
+      report.status = 'récupéré_usine';
+      report.factoryRecovery = {
+        factory: factoryId,
+        material: material._id,
+        recoveredDate: new Date()
+      };
+      await report.save();
+    }
+  }
+
+  return material;
+};
+
+// Create product
+exports.createProduct = async (factoryId, productData, images) => {
+  const { name, description, price, stock, category, materials, currency } = productData;
+
+  // Upload images to Cloudinary
+  const imageUrls = [];
+  if (images && images.length > 0) {
+    for (const image of images) {
+      try {
+        const result = await cloudinary.uploader.upload(image.path, {
+          folder: 'ecocollect/products',
+          resource_type: 'image'
+        });
+        imageUrls.push(result.secure_url);
+      } catch (error) {
+        console.error('Cloudinary upload error:', error);
+      }
+    }
+  }
+
+  const product = await FactoryProduct.create({
+    factory: factoryId,
+    name,
+    description,
+    images: imageUrls,
+    price,
+    currency: currency || 'XOF',
+    stock,
+    category,
+    materials: materials || [],
+    isPublished: true // Automatically publish to marketplace
+  });
+
+  return product;
+};
+
+// Get factory products
+exports.getFactoryProducts = async (factoryId, filters = {}) => {
+  const query = { factory: factoryId };
+
+  if (filters.isPublished !== undefined) {
+    query.isPublished = filters.isPublished;
+  }
+
+  if (filters.isAvailable !== undefined) {
+    query.isAvailable = filters.isAvailable;
+  }
+
+  const products = await FactoryProduct.find(query)
+    .sort({ createdAt: -1 });
+
+  return products;
+};
+
+// Update product
+exports.updateProduct = async (productId, factoryId, updateData) => {
+  const product = await FactoryProduct.findById(productId);
+
+  if (!product) {
+    throw new Error('Product not found');
+  }
+
+  if (product.factory.toString() !== factoryId.toString()) {
+    throw new Error('Not authorized');
+  }
+
+  const allowedUpdates = ['name', 'description', 'price', 'stock', 'category', 'materials', 'isAvailable', 'isPublished'];
+  const updates = {};
+
+  Object.keys(updateData).forEach(key => {
+    if (allowedUpdates.includes(key)) {
+      updates[key] = updateData[key];
+    }
+  });
+
+  Object.assign(product, updates);
+  await product.save();
+
+  return product;
+};
+
+// Delete product
+exports.deleteProduct = async (productId, factoryId) => {
+  const product = await FactoryProduct.findById(productId);
+
+  if (!product) {
+    throw new Error('Product not found');
+  }
+
+  if (product.factory.toString() !== factoryId.toString()) {
+    throw new Error('Not authorized');
+  }
+
+  await product.deleteOne();
+
+  return { message: 'Product deleted successfully' };
+};
+
+// Get factory statistics
+exports.getFactoryStats = async (factoryId) => {
+  const totalProducts = await FactoryProduct.countDocuments({ factory: factoryId });
+  const availableProducts = await FactoryProduct.countDocuments({ 
+    factory: factoryId, 
+    isAvailable: true 
+  });
+  const totalSales = await FactoryProduct.aggregate([
+    { $match: { factory: factoryId } },
+    { $group: { 
+      _id: null, 
+      totalSold: { $sum: '$sales.totalSold' },
+      totalRevenue: { $sum: '$sales.totalRevenue' }
+    }}
+  ]);
+
+  const materialsRequested = await MaterialAvailable.countDocuments({
+    'reservedBy.factory': factoryId
+  });
+
+  const materialsRecovered = await MaterialAvailable.countDocuments({
+    'recoveredBy.factory': factoryId
+  });
+
+  return {
+    totalProducts,
+    availableProducts,
+    totalSold: totalSales[0]?.totalSold || 0,
+    totalRevenue: totalSales[0]?.totalRevenue || 0,
+    materialsRequested,
+    materialsRecovered
+  };
+};
+

@@ -1,0 +1,201 @@
+const User = require('../models/User.model');
+const Zone = require('../models/Zone.model');
+const WasteCategory = require('../models/WasteCategory.model');
+const CitizenReport = require('../models/CitizenReport.model');
+
+// User management
+exports.getAllUsers = async (filters = {}) => {
+  const query = {};
+
+  if (filters.role) {
+    query.role = filters.role;
+  }
+
+  if (filters.isActive !== undefined) {
+    query.isActive = filters.isActive;
+  }
+
+  const users = await User.find(query)
+    .select('-password')
+    .sort({ createdAt: -1 });
+
+  return users;
+};
+
+exports.getUserById = async (userId) => {
+  const user = await User.findById(userId).select('-password');
+  
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  return user;
+};
+
+exports.updateUser = async (userId, updateData) => {
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: updateData },
+    { new: true, runValidators: true }
+  ).select('-password');
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  return user;
+};
+
+exports.deleteUser = async (userId) => {
+  const user = await User.findById(userId);
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  // Soft delete - deactivate instead of deleting
+  user.isActive = false;
+  await user.save();
+
+  return { message: 'User deactivated successfully' };
+};
+
+// Zone management
+exports.getAllZones = async () => {
+  const zones = await Zone.find()
+    .populate('assignedPME', 'name phone')
+    .sort({ createdAt: -1 });
+
+  return zones;
+};
+
+exports.createZone = async (zoneData) => {
+  const zone = await Zone.create(zoneData);
+  return zone;
+};
+
+exports.updateZone = async (zoneId, updateData) => {
+  const zone = await Zone.findByIdAndUpdate(
+    zoneId,
+    { $set: updateData },
+    { new: true, runValidators: true }
+  );
+
+  if (!zone) {
+    throw new Error('Zone not found');
+  }
+
+  return zone;
+};
+
+exports.deleteZone = async (zoneId) => {
+  const zone = await Zone.findByIdAndUpdate(
+    zoneId,
+    { isActive: false },
+    { new: true }
+  );
+
+  if (!zone) {
+    throw new Error('Zone not found');
+  }
+
+  return { message: 'Zone deactivated successfully' };
+};
+
+exports.assignPMEToZone = async (zoneId, pmeId) => {
+  const zone = await Zone.findById(zoneId);
+  const pme = await User.findById(pmeId);
+
+  if (!zone) {
+    throw new Error('Zone not found');
+  }
+
+  if (!pme || pme.role !== 'pme') {
+    throw new Error('Invalid PME');
+  }
+
+  zone.assignedPME = pmeId;
+  await zone.save();
+
+  // Update PME's zone info
+  pme.pmeInfo = pme.pmeInfo || {};
+  pme.pmeInfo.zone = zoneId;
+  await pme.save();
+
+  return zone;
+};
+
+// Waste category management
+exports.getAllCategories = async () => {
+  const categories = await WasteCategory.find({ isActive: true })
+    .sort({ name: 1 });
+
+  return categories;
+};
+
+exports.createCategory = async (categoryData) => {
+  const category = await WasteCategory.create(categoryData);
+  return category;
+};
+
+exports.updateCategory = async (categoryId, updateData) => {
+  const category = await WasteCategory.findByIdAndUpdate(
+    categoryId,
+    { $set: updateData },
+    { new: true, runValidators: true }
+  );
+
+  if (!category) {
+    throw new Error('Category not found');
+  }
+
+  return category;
+};
+
+exports.deleteCategory = async (categoryId) => {
+  const category = await WasteCategory.findByIdAndUpdate(
+    categoryId,
+    { isActive: false },
+    { new: true }
+  );
+
+  if (!category) {
+    throw new Error('Category not found');
+  }
+
+  return { message: 'Category deactivated successfully' };
+};
+
+// System statistics
+exports.getSystemStats = async () => {
+  const totalUsers = await User.countDocuments();
+  const usersByRole = await User.aggregate([
+    { $group: { _id: '$role', count: { $sum: 1 } } }
+  ]);
+
+  const totalReports = await CitizenReport.countDocuments();
+  const reportsByStatus = await CitizenReport.aggregate([
+    { $group: { _id: '$status', count: { $sum: 1 } } }
+  ]);
+
+  const totalZones = await Zone.countDocuments({ isActive: true });
+  const totalCategories = await WasteCategory.countDocuments({ isActive: true });
+
+  return {
+    users: {
+      total: totalUsers,
+      byRole: usersByRole
+    },
+    reports: {
+      total: totalReports,
+      byStatus: reportsByStatus
+    },
+    zones: {
+      total: totalZones
+    },
+    categories: {
+      total: totalCategories
+    }
+  };
+};
+
