@@ -20,6 +20,7 @@ const marketplaceRoutes = require('./routes/marketplace.routes');
 const mairieRoutes = require('./routes/mairie.routes');
 const adminRoutes = require('./routes/admin.routes');
 const paymentRoutes = require('./routes/payment.routes');
+const abonnementRoutes = require('./routes/abonnement.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
@@ -41,12 +42,13 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // MongoDB connection
+const sanitizeDbUri = (uri) => uri ? uri.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '';
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecocollect', {
   useNewUrlParser: true,
   useUnifiedTopology: true,
 })
 .then(() => console.log('✅ MongoDB connected successfully'))
-.catch((err) => console.error('❌ MongoDB connection error:', err));
+.catch((err) => console.error(`❌ MongoDB connection failed: ${err.message}`));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -60,12 +62,15 @@ app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/abonnements', abonnementRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
+  const isDbConnected = mongoose.connection.readyState === 1;
   res.status(200).json({
     status: 'OK',
     message: 'EcoCollect API is running',
+    database: isDbConnected ? 'connected' : 'disconnected',
     timestamp: new Date().toISOString()
   });
 });

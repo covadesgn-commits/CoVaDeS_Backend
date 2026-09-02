@@ -73,3 +73,66 @@ exports.getReportsByZone = async (req, res, next) => {
   }
 };
 
+// @desc    Get PMEs in commune
+// @route   GET /api/mairie/pmes
+// @access  Private (Mairie)
+exports.getPmesInCommune = async (req, res, next) => {
+  try {
+    const pmes = await mairieService.getPmesInCommune(req.query.commune);
+    res.status(200).json({
+      success: true,
+      data: pmes
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Validate/Reject PME
+// @route   PUT /api/mairie/pmes/:id/validate
+// @access  Private (Mairie)
+exports.validatePme = async (req, res, next) => {
+  try {
+    const { approved } = req.body;
+    const pme = await mairieService.validatePme(req.params.id, approved === true);
+    res.status(200).json({
+      success: true,
+      data: pme
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Assign Zone to PME
+// @route   PUT /api/mairie/pmes/:id/zone
+// @access  Private (Mairie)
+exports.assignZoneToPme = async (req, res, next) => {
+  try {
+    const { zoneId } = req.body;
+    const pme = await mairieService.assignZoneToPme(req.params.id, zoneId);
+    res.status(200).json({
+      success: true,
+      data: pme
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get map markers
+// @route   GET /api/mairie/map-markers
+// @access  Private (Mairie)
+exports.getMapMarkers = async (req, res, next) => {
+  try {
+    const markers = await mairieService.getMapMarkers(req.query.commune);
+    res.status(200).json({
+      success: true,
+      data: markers
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+

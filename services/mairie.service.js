@@ -151,3 +151,98 @@ exports.getReportsByZone = async (zoneId) => {
   return reports;
 };
 
+// Get PMEs in commune
+exports.getPmesInCommune = async (commune) => {
+  const query = { role: 'pme' };
+  if (commune) {
+    query['location.commune'] = { $regex: new RegExp(commune, 'i') };
+  }
+
+  const pmes = await User.find(query).select('name phone email location isActive pmeInfo avatar');
+  return pmes;
+};
+
+// Validate or reject PME
+exports.validatePme = async (pmeId, approved) => {
+  const status = approved ? 'approved' : 'rejected';
+  const pme = await User.findOneAndUpdate(
+    { _id: pmeId, role: 'pme' },
+    { $set: { 'pmeInfo.validationStatus': status, isActive: approved } },
+    { new: true }
+  );
+  return pme;
+};
+
+// Assign Zone to PME
+exports.assignZoneToPme = async (pmeId, zoneId) => {
+  // Update PME
+  const pme = await User.findOneAndUpdate(
+    { _id: pmeId, role: 'pme' },
+    { $set: { 'pmeInfo.zone': zoneId } },
+    { new: true }
+  ).populate('pmeInfo.zone');
+
+  // Update Zone if it exists
+  if (zoneId) {
+    await Zone.findByIdAndUpdate(zoneId, { assignedPME: pmeId });
+  }
+
+  return pme;
+};
+
+// Get map markers (reports, pmes, ztts)
+exports.getMapMarkers = async (commune) => {
+  const reportQuery = {
+    status: { $in: ['reçu', 'acceptée', 'en_route', 'collectée'] }
+  };
+  if (commune) {
+    reportQuery['location.commune'] = { $regex: new RegExp(commune, 'i') };
+  }
+
+  const reports = await CitizenReport.find(reportQuery)
+    .select('id category location status priority');
+
+  const pmeQuery = { role: 'pme' };
+  if (commune) {
+    pmeQuery['location.commune'] = { $regex: new RegExp(commune, 'i') };
+  }
+  const pmes = await User.find(pmeQuery).select('id name location isActive pmeInfo');
+
+  const ztts = await User.find({ role: 'ztt' }).select('id name location isActive zttInfo');
+
+  return [
+    ...reports.map(r => ({
+      id: r._id,
+      category: r.category,
+      location_address: r.location?.address,
+      status: r.status,
+      priority: r.priority,
+      location_coordinates_lat: r.location?.coordinates?.[1] || 0,
+      location_coordinates_lng: r.location?.coordinates?.[0] || 0,
+      marker_type: 'report'
+    })),
+    ...pmes.map(p => ({
+      id: p._id,
+      name: p.name,
+      location_address: p.location?.address,
+      location_commune: p.location?.commune,
+      location_coordinates_lat: p.location?.coordinates?.[1] || 0,
+      location_coordinates_lng: p.location?.coordinates?.[0] || 0,
+      isactive: p.isActive,
+      pme_info: p.pmeInfo,
+      marker_type: 'pme'
+    })),
+    ...ztts.map(z => ({
+      id: z._id,
+      name: z.name,
+      location_address: z.location?.address,
+      location_coordinates_lat: z.location?.coordinates?.[1] || 0,
+      location_coordinates_lng: z.location?.coordinates?.[0] || 0,
+      isactive: z.isActive,
+      ztt_info: z.zttInfo,
+      marker_type: 'ztt'
+    }))
+  ];
+};
+
+

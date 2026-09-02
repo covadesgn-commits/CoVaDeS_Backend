@@ -64,7 +64,16 @@ const userSchema = new mongoose.Schema({
       ref: 'User'
     }],
     licenseNumber: String,
-    businessName: String
+    businessName: String,
+    ifu: String,
+    rccm: String,
+    orangeMoneyPhone: String,
+    balance: { type: Number, default: 0 },
+    validationStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    }
   },
   // ZTT specific fields
   zttInfo: {

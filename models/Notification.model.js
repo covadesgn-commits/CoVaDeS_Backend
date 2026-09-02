@@ -17,6 +17,7 @@ const notificationSchema = new mongoose.Schema({
       'product_order',
       'payment_received',
       'system_alert',
+      'pme_registration',
       'other'
     ],
     required: true

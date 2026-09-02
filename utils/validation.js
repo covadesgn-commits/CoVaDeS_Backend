@@ -21,8 +21,15 @@ exports.registerValidation = [
 ];
 
 exports.loginValidation = [
-  body('phone').trim().notEmpty().withMessage('Phone is required'),
-  body('password').optional().notEmpty().withMessage('Password is required for password login')
+  body('phone').optional().trim(),
+  body('email').optional().trim(),
+  body('password').notEmpty().withMessage('Password is required for password login'),
+  body().custom((value, { req }) => {
+    if (!req.body.phone && !req.body.email) {
+      throw new Error('Either phone or email is required');
+    }
+    return true;
+  })
 ];
 
 // Report validation rules

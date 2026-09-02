@@ -9,18 +9,23 @@ const cloudinary = require('../config/cloudinary');
 exports.createReport = async (reportData, photos) => {
   const { citizen, category, size, description, location, priority } = reportData;
 
-  // Upload photos to Cloudinary
+  // Upload photos to Cloudinary or fallback to local uploads/ path
   const photoUrls = [];
   if (photos && photos.length > 0) {
     for (const photo of photos) {
-      try {
-        const result = await cloudinary.uploader.upload(photo.path, {
-          folder: 'ecocollect/reports',
-          resource_type: 'image'
-        });
-        photoUrls.push(result.secure_url);
-      } catch (error) {
-        console.error('Cloudinary upload error:', error);
+      if (process.env.CLOUDINARY_CLOUD_NAME) {
+        try {
+          const result = await cloudinary.uploader.upload(photo.path, {
+            folder: 'ecocollect/reports',
+            resource_type: 'image'
+          });
+          photoUrls.push(result.secure_url);
+        } catch (error) {
+          console.error('Cloudinary upload error, using local fallback:', error);
+          photoUrls.push(`/uploads/${photo.filename || photo.path.split('/').pop()}`);
+        }
+      } else {
+        photoUrls.push(`/uploads/${photo.filename || photo.path.split('/').pop()}`);
       }
     }
   }

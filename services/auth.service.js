@@ -17,8 +17,7 @@ exports.register = async (userData) => {
   const otp = generateOTP();
   const otpExpiry = getOTPExpiry();
 
-  // Create user
-  const user = await User.create({
+  const userPayload = {
     name,
     phone,
     email,
@@ -29,11 +28,59 @@ exports.register = async (userData) => {
       code: otp,
       expiresAt: otpExpiry
     },
-    isPhoneVerified: false
-  });
+    isPhoneVerified: false,
+    isActive: true
+  };
 
-  // Send OTP
-  await sendOTP(phone, otp);
+  if (role === 'pme') {
+    userPayload.pmeInfo = {
+      businessName: userData.business_name || '',
+      ifu: userData.ifu || '',
+      rccm: userData.rccm || '',
+      validationStatus: 'pending'
+    };
+    userPayload.isActive = false;
+  } else if (role === 'ztt') {
+    userPayload.zttInfo = {
+      centerName: userData.center_name || '',
+      address: userData.location_address || ''
+    };
+  } else if (role === 'usine') {
+    userPayload.factoryInfo = {
+      factoryName: userData.factory_name || '',
+      materialsAccepted: userData.materials_accepted ? userData.materials_accepted.split(',').map(m => m.trim()) : [],
+      address: userData.location_address || ''
+    };
+  } else if (role === 'mairie') {
+    userPayload.mairieInfo = {
+      commune: userData.commune || '',
+      department: userData.mairie_code || ''
+    };
+  }
+
+  // Create user
+  const user = await User.create(userPayload);
+
+  // Mairie notification for PME
+  if (role === 'pme' && location && location.commune) {
+    const mairies = await User.find({ role: 'mairie', 'mairieInfo.commune': location.commune });
+    for (const mairie of mairies) {
+      await createNotification(
+        mairie._id,
+        'pme_registration',
+        'Nouvelle inscription PME',
+        `La PME ${userData.business_name || name} s'est inscrite dans votre commune et est en attente de validation.`,
+        { type: 'user', id: user._id }
+      );
+    }
+  }
+
+  // Send OTP (wrap in try-catch to avoid crashing if phone is invalid)
+  try {
+    await sendOTP(phone, otp);
+  } catch (error) {
+    console.error('Failed to send OTP:', error.message);
+  }
 
   return {
     user: {
@@ -106,9 +153,13 @@ exports.resendOTP = async (phone) => {
   return { message: 'OTP resent to your phone number' };
 };
 
-// Login with password
-exports.login = async (phone, password) => {
-  const user = await User.findOne({ phone }).select('+password');
+// Login with password (phone or email)
+exports.login = async (identifier, password) => {
+  const query = identifier.includes('@')
+    ? { email: identifier.trim().toLowerCase() }
+    : { phone: identifier.trim() };
+
+  const user = await User.findOne(query).select('+password');
 
   if (!user) {
     throw new Error('Invalid credentials');
