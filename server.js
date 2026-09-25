@@ -21,6 +21,7 @@ const mairieRoutes = require('./routes/mairie.routes');
 const adminRoutes = require('./routes/admin.routes');
 const paymentRoutes = require('./routes/payment.routes');
 const abonnementRoutes = require('./routes/abonnement.routes');
+const messageRoutes = require('./routes/message.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
@@ -28,9 +29,9 @@ const { errorHandler } = require('./middleware/errorHandler.middleware');
 const app = express();
 
 // Security middleware
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: true, // Allow any origin in dev (physical phone, emulator, web)
   credentials: true
 }));
 
@@ -63,6 +64,7 @@ app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/abonnements', abonnementRoutes);
+app.use('/api/messages', messageRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -87,9 +89,11 @@ app.use((req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
 
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 Server running on http://${HOST}:${PORT}`);
+  console.log(`📡 Local Network Access: http://192.168.1.113:${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
 });
 

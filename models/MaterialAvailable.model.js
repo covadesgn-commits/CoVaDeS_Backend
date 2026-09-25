@@ -14,7 +14,7 @@ const materialSchema = new mongoose.Schema({
   material: {
     type: String,
     required: true,
-    enum: ['plastique', 'papier', 'métal', 'verre', 'organique', 'électronique', 'textile', 'autre']
+    enum: ['plastique', 'papier', 'carton', 'métal', 'fer', 'verre', 'organique', 'électronique', 'textile', 'débris', 'sans_intérêt', 'autre']
   },
   quantity: {
     type: Number,

@@ -5,9 +5,9 @@ const { protect, authorize } = require('../middleware/auth.middleware');
 const upload = require('../middleware/upload.middleware');
 const { productValidation, validate } = require('../utils/validation');
 
-// All routes are protected and require Factory role
+// All routes are protected and require Factory/Usine role
 router.use(protect);
-router.use(authorize('factory'));
+router.use(authorize('factory', 'usine'));
 
 router.get('/materials', factoryController.getAvailableMaterials);
 router.post('/materials/:id/request-pickup', factoryController.requestPickup);

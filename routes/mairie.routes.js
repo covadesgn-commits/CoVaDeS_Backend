@@ -15,6 +15,9 @@ router.get('/zones/:id/reports', mairieController.getReportsByZone);
 router.get('/pmes', mairieController.getPmesInCommune);
 router.put('/pmes/:id/validate', mairieController.validatePme);
 router.put('/pmes/:id/zone', mairieController.assignZoneToPme);
+router.get('/ztts', mairieController.getZttsInCommune);
+router.put('/ztts/:id/validate', mairieController.validateZtt);
 router.get('/map-markers', mairieController.getMapMarkers);
+router.get('/reports', mairieController.getRecentReports);
 
 module.exports = router;

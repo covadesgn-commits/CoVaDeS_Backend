@@ -78,7 +78,8 @@ exports.getReportsByZone = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getPmesInCommune = async (req, res, next) => {
   try {
-    const pmes = await mairieService.getPmesInCommune(req.query.commune);
+    const commune = req.query.commune || req.user.mairieInfo?.commune || req.user.location?.commune;
+    const pmes = await mairieService.getPmesInCommune(commune);
     res.status(200).json({
       success: true,
       data: pmes
@@ -98,6 +99,38 @@ exports.validatePme = async (req, res, next) => {
     res.status(200).json({
       success: true,
       data: pme
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get ZTTs in commune
+// @route   GET /api/mairie/ztts
+// @access  Private (Mairie)
+exports.getZttsInCommune = async (req, res, next) => {
+  try {
+    const commune = req.query.commune || req.user.mairieInfo?.commune || req.user.location?.commune;
+    const ztts = await mairieService.getZttsInCommune(commune);
+    res.status(200).json({
+      success: true,
+      data: ztts
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Validate/Reject ZTT
+// @route   PUT /api/mairie/ztts/:id/validate
+// @access  Private (Mairie)
+exports.validateZtt = async (req, res, next) => {
+  try {
+    const { approved } = req.body;
+    const ztt = await mairieService.validateZtt(req.params.id, approved === true);
+    res.status(200).json({
+      success: true,
+      data: ztt
     });
   } catch (error) {
     next(error);
@@ -129,6 +162,45 @@ exports.getMapMarkers = async (req, res, next) => {
     res.status(200).json({
       success: true,
       data: markers
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const Report = require('../models/CitizenReport.model');
+
+// @desc    Get recent reports for a commune
+// @route   GET /api/mairie/reports
+// @access  Private (Mairie)
+exports.getRecentReports = async (req, res, next) => {
+  try {
+    const rawCommune = req.query.commune || req.user.mairieInfo?.commune || req.user.location?.commune || req.user.name || '';
+    const commune = rawCommune.replace(/^mairie\s+(de\s+|d')?/i, '').replace(/^commune\s+(de\s+|d')?/i, '').trim();
+    
+    if (!commune) {
+      return res.status(200).json({
+        success: true,
+        data: []
+      });
+    }
+
+    const query = {
+      $or: [
+        { 'location.commune': { $regex: new RegExp(commune, 'i') } },
+        { 'location.address': { $regex: new RegExp(commune, 'i') } }
+      ]
+    };
+
+    const reports = await Report.find(query)
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .populate('citizen', 'name phone email avatar')
+      .populate('assignedPME', 'name phone pmeInfo');
+
+    res.status(200).json({
+      success: true,
+      data: reports
     });
   } catch (error) {
     next(error);

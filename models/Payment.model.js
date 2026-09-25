@@ -18,8 +18,8 @@ const paymentSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF', 'XOF', 'EUR', 'USD'],
+    default: 'GNF'
   },
   status: {
     type: String,
@@ -36,7 +36,7 @@ const paymentSchema = new mongoose.Schema({
   relatedEntity: {
     type: {
       type: String,
-      enum: ['product', 'report', 'service', 'other']
+      enum: ['product', 'report', 'service', 'subscription', 'other']
     },
     id: {
       type: mongoose.Schema.Types.ObjectId,

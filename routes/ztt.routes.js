@@ -13,5 +13,9 @@ router.put('/entries/:id/complete-sorting', zttController.completeSorting);
 router.get('/materials', zttController.getAvailableMaterials);
 router.get('/stats', zttController.getStats);
 
+// Compatibility routes for Flutter frontend
+router.post('/sort', zttController.submitSortingReport);
+router.get('/factories', zttController.getFactories);
+
 module.exports = router;
 

@@ -41,6 +41,7 @@ const userSchema = new mongoose.Schema({
       default: [0, 0] // [longitude, latitude]
     },
     address: String,
+    city: String,
     commune: String,
     quartier: String
   },

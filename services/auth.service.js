@@ -17,13 +17,34 @@ exports.register = async (userData) => {
   const otp = generateOTP();
   const otpExpiry = getOTPExpiry();
 
+  const userEmail = email || `${phone}@covades.gn`;
+
+  // Normalize roles from Flutter frontend (French/legacy) to MongoDB Enum
+  let normalizedRole = role || 'citizen';
+  if (normalizedRole === 'citoyen') normalizedRole = 'citizen';
+  if (normalizedRole === 'usine') normalizedRole = 'factory';
+
+  const userLocation = {
+    type: 'Point',
+    coordinates: location?.coordinates || [0, 0],
+    city: location?.city || userData.city || 'Conakry',
+    commune: location?.commune || userData.commune || 'Kaloum',
+    quartier: location?.quartier || userData.quartier || '',
+    address: location?.address || userData.address || userData.location_address || ''
+  };
+  if (!userLocation.address) {
+    userLocation.address = userLocation.quartier 
+      ? `${userLocation.quartier}, ${userLocation.commune}` 
+      : `${userLocation.commune}, ${userLocation.city}`;
+  }
+
   const userPayload = {
     name,
     phone,
-    email,
-    role,
-    password: password || undefined, // Optional for OTP-based auth
-    location,
+    email: userEmail,
+    role: normalizedRole,
+    password: password || undefined,
+    location: userLocation,
     otp: {
       code: otp,
       expiresAt: otpExpiry
@@ -32,28 +53,64 @@ exports.register = async (userData) => {
     isActive: true
   };
 
-  if (role === 'pme') {
+  let mairiesToNotify = [];
+  if (normalizedRole === 'pme') {
+    const cleanCommune = userLocation.commune
+      ? userLocation.commune.replace(/^mairie\s+(de\s+|d')?/i, '').replace(/^commune\s+(de\s+|d')?/i, '').trim()
+      : '';
+
+    // Vérifier si une mairie est déjà enregistrée dans cette localité
+    const mairieQuery = {
+      role: 'mairie',
+      $or: [
+        { 'mairieInfo.commune': { $regex: new RegExp(`^${cleanCommune}$`, 'i') } },
+        { 'location.commune': { $regex: new RegExp(`^${cleanCommune}$`, 'i') } },
+        { name: { $regex: new RegExp(cleanCommune, 'i') } }
+      ]
+    };
+    mairiesToNotify = await User.find(mairieQuery);
+
+    if (!mairiesToNotify || mairiesToNotify.length === 0) {
+      throw new Error(`Désolé, il n'y a pas de mairie enregistrée dans cette localité (${userLocation.commune}) pour prendre en charge votre demande. Veuillez vous rendre à la mairie de votre localité.`);
+    }
+
     userPayload.pmeInfo = {
-      businessName: userData.business_name || '',
+      businessName: userData.business_name || name,
       ifu: userData.ifu || '',
       rccm: userData.rccm || '',
       validationStatus: 'pending'
     };
     userPayload.isActive = false;
-  } else if (role === 'ztt') {
+  } else if (normalizedRole === 'ztt') {
+    const cleanCommune = userLocation.commune
+      ? userLocation.commune.replace(/^mairie\s+(de\s+|d')?/i, '').replace(/^commune\s+(de\s+|d')?/i, '').trim()
+      : '';
+
+    const mairieQuery = {
+      role: 'mairie',
+      $or: [
+        { 'mairieInfo.commune': { $regex: new RegExp(`^${cleanCommune}$`, 'i') } },
+        { 'location.commune': { $regex: new RegExp(`^${cleanCommune}$`, 'i') } },
+        { name: { $regex: new RegExp(cleanCommune, 'i') } }
+      ]
+    };
+    mairiesToNotify = await User.find(mairieQuery);
+
     userPayload.zttInfo = {
-      centerName: userData.center_name || '',
-      address: userData.location_address || ''
+      centerName: userData.center_name || name,
+      address: userData.location_address || location?.address || '',
+      validationStatus: 'pending'
     };
-  } else if (role === 'usine') {
+    userPayload.isActive = false;
+  } else if (normalizedRole === 'factory') {
     userPayload.factoryInfo = {
-      factoryName: userData.factory_name || '',
+      factoryName: userData.factory_name || name,
       materialsAccepted: userData.materials_accepted ? userData.materials_accepted.split(',').map(m => m.trim()) : [],
-      address: userData.location_address || ''
+      address: userData.location_address || location?.address || ''
     };
-  } else if (role === 'mairie') {
+  } else if (normalizedRole === 'mairie') {
     userPayload.mairieInfo = {
-      commune: userData.commune || '',
+      commune: userData.commune || location?.commune || name,
       department: userData.mairie_code || ''
     };
   }
@@ -62,15 +119,33 @@ exports.register = async (userData) => {
   const user = await User.create(userPayload);
 
   // Mairie notification for PME
-  if (role === 'pme' && location && location.commune) {
-    const mairies = await User.find({ role: 'mairie', 'mairieInfo.commune': location.commune });
-    for (const mairie of mairies) {
+  if (normalizedRole === 'pme' && mairiesToNotify.length > 0) {
+    const pmeName = userPayload.pmeInfo?.businessName || name;
+    for (const mairie of mairiesToNotify) {
       await createNotification(
         mairie._id,
         'pme_registration',
-        'Nouvelle inscription PME',
-        `La PME ${userData.business_name || name} s'est inscrite dans votre commune et est en attente de validation.`,
-        { type: 'user', id: user._id }
+        'Nouvelle inscription PME en attente',
+        `La PME "${pmeName}" s'est inscrite dans votre commune (${userLocation.commune}) et est en attente de votre validation.`,
+        { type: 'user', id: user._id },
+        'high',
+        '/mairie/pmes'
+      );
+    }
+  }
+
+  // Mairie notification for ZTT
+  if (normalizedRole === 'ztt' && mairiesToNotify.length > 0) {
+    const zttName = userPayload.zttInfo?.centerName || name;
+    for (const mairie of mairiesToNotify) {
+      await createNotification(
+        mairie._id,
+        'ztt_registration',
+        'Nouvelle inscription ZTT en attente',
+        `Le centre de tri ZTT "${zttName}" s'est inscrit dans votre commune (${userLocation.commune}) et est en attente de votre validation.`,
+        { type: 'user', id: user._id },
+        'high',
+        '/mairie/ztts'
       );
     }
   }
@@ -153,11 +228,16 @@ exports.resendOTP = async (phone) => {
   return { message: 'OTP resent to your phone number' };
 };
 
-// Login with password (phone or email)
+// Login with password (phone, email or name)
 exports.login = async (identifier, password) => {
-  const query = identifier.includes('@')
-    ? { email: identifier.trim().toLowerCase() }
-    : { phone: identifier.trim() };
+  const cleanId = identifier.trim();
+  const query = {
+    $or: [
+      { email: cleanId.toLowerCase() },
+      { phone: cleanId },
+      { name: { $regex: new RegExp(`^${cleanId}$`, 'i') } }
+    ]
+  };
 
   const user = await User.findOne(query).select('+password');
 
@@ -176,6 +256,13 @@ exports.login = async (identifier, password) => {
   }
 
   if (!user.isActive) {
+    if (user.role === 'pme') {
+      const status = user.pmeInfo?.validationStatus;
+      if (status === 'rejected') {
+        throw new Error("Votre demande d'inscription PME a été refusée par la Mairie. Veuillez vous rapprocher des services administratifs de votre commune.");
+      }
+      throw new Error("Votre compte PME est en attente de validation par la Mairie de votre localité. Vous recevrez une notification dès que votre demande aura été acceptée.");
+    }
     throw new Error('Account is deactivated');
   }
 

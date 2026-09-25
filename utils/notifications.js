@@ -55,8 +55,7 @@ exports.getUserNotifications = async (userId, limit = 20, unreadOnly = false) =>
 
     const notifications = await Notification.find(query)
       .sort({ createdAt: -1 })
-      .limit(limit)
-      .populate('relatedEntity.id');
+      .limit(limit);
 
     return notifications;
   } catch (error) {

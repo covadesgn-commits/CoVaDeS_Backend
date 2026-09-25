@@ -52,8 +52,14 @@ exports.resendOTP = async (req, res, next) => {
 // @access  Public
 exports.login = async (req, res, next) => {
   try {
-    const { phone, email, password } = req.body;
-    const identifier = email || phone;
+    const { phone, email, identifier: idBody, name, password } = req.body;
+    const identifier = email || phone || idBody || name;
+    if (!identifier || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Veuillez fournir votre email/nom et votre mot de passe.'
+      });
+    }
     const result = await authService.login(identifier, password);
     res.status(200).json({
       success: true,

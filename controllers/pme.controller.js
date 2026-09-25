@@ -118,16 +118,26 @@ exports.getClients = async (req, res, next) => {
 
     const clients = subscriptions.map(sub => {
       const citizen = sub.citizen || {};
+      const address = citizen.location?.address || `${citizen.location?.quartier || ''}, ${citizen.location?.commune || ''}`.replace(/^, /, '');
       return {
         id: citizen._id || sub._id,
         name: citizen.name || 'Citoyen Inconnu',
         phone: citizen.phone,
         email: citizen.email,
-        address: citizen.location?.address || `${citizen.location?.quartier || ''}, ${citizen.location?.commune || ''}`,
+        address: address.trim() || 'Adresse non renseignée',
         subscriptionStatus: sub.status,
-        paymentStatus: sub.status === 'active' ? 'À jour' : 'En retard',
+        paymentStatus: sub.status === 'active' ? 'A jour' : 'En retard',
         monthlyRate: sub.amount,
-        subscribedAt: sub.createdAt
+        montant: sub.amount,
+        subscribedAt: sub.createdAt,
+        createdAt: sub.createdAt,
+        citizen: {
+          id: citizen._id,
+          name: citizen.name,
+          phone: citizen.phone,
+          email: citizen.email,
+          location: citizen.location
+        }
       };
     });
 

@@ -7,7 +7,24 @@ const cloudinary = require('../config/cloudinary');
 
 // Create report
 exports.createReport = async (reportData, photos) => {
-  const { citizen, category, size, description, location, priority } = reportData;
+  const { citizen, category, size, description, priority } = reportData;
+
+  // Build location object if sent as individual fields
+  let location = reportData.location;
+  if (typeof location === 'string') {
+    try { location = JSON.parse(location); } catch (e) {}
+  }
+  if (!location || !location.coordinates) {
+    const lat = parseFloat(reportData.latitude || reportData.lat || 0);
+    const lng = parseFloat(reportData.longitude || reportData.lng || 0);
+    location = {
+      type: 'Point',
+      coordinates: [lng, lat],
+      address: reportData.address || '',
+      commune: reportData.commune || '',
+      quartier: reportData.quartier || ''
+    };
+  }
 
   // Upload photos to Cloudinary or fallback to local uploads/ path
   const photoUrls = [];
@@ -30,30 +47,59 @@ exports.createReport = async (reportData, photos) => {
     }
   }
 
-  // Reverse geocode to get address
+  // Reverse geocode to get address if not provided
   const [longitude, latitude] = location.coordinates;
-  const geocodeResult = await reverseGeocode(latitude, longitude);
+  const geocodeResult = (latitude && longitude) ? await reverseGeocode(latitude, longitude) : { address: location.address, components: {} };
+
+  // Preserve explicit location components if sent from mobile GPS/form
+  const explicitCommune = location.commune || reportData.commune || extractCommune(geocodeResult.components);
+  const explicitQuartier = location.quartier || reportData.quartier || extractQuartier(geocodeResult.components);
+  const explicitAddress = location.address || reportData.address || geocodeResult.address || `${latitude}, ${longitude}`;
 
   // Find zone for this location
-  const zone = await Zone.findOne({
-    'center.coordinates': {
-      $near: {
-        $geometry: {
-          type: 'Point',
-          coordinates: location.coordinates
-        },
-        $maxDistance: 5000 // 5km radius
-      }
-    },
-    isActive: true
-  });
+  let zone = null;
+  try {
+    zone = await Zone.findOne({
+      'center.coordinates': {
+        $near: {
+          $geometry: {
+            type: 'Point',
+            coordinates: location.coordinates
+          },
+          $maxDistance: 5000 // 5km radius
+        }
+      },
+      isActive: true
+    });
+  } catch (e) {
+    // GeoNear fallback if 2dsphere index not yet created
+  }
 
-  // Assign PME based on zone
+  // Assign PME based on zone or based on commune
   let assignedPME = null;
   if (zone && zone.assignedPME) {
     assignedPME = await User.findById(zone.assignedPME);
   } else if (zone) {
     assignedPME = await assignPMEToZone(zone._id, User);
+  }
+
+  // Fallback: If no PME via zone, find an approved PME in the target commune
+  if (!assignedPME && explicitCommune) {
+    assignedPME = await User.findOne({
+      role: 'pme',
+      isActive: true,
+      'pmeInfo.validationStatus': 'approved',
+      'location.commune': { $regex: new RegExp(explicitCommune, 'i') }
+    });
+  }
+
+  // Fallback: Any active approved PME if still unassigned
+  if (!assignedPME) {
+    assignedPME = await User.findOne({
+      role: 'pme',
+      isActive: true,
+      'pmeInfo.validationStatus': 'approved'
+    });
   }
 
   // Create report
@@ -65,9 +111,9 @@ exports.createReport = async (reportData, photos) => {
     photos: photoUrls,
     location: {
       ...location,
-      address: geocodeResult.address,
-      commune: extractCommune(geocodeResult.components),
-      quartier: extractQuartier(geocodeResult.components)
+      address: explicitAddress,
+      commune: explicitCommune,
+      quartier: explicitQuartier
     },
     assignedZone: zone ? zone._id : null,
     assignedPME: assignedPME ? assignedPME._id : null,
@@ -75,17 +121,104 @@ exports.createReport = async (reportData, photos) => {
     status: 'reçu'
   });
 
-  // Notify assigned PME
+  // 1. Notifier la PME assignée si définie
+  const notifiedPmeIds = new Set();
   if (assignedPME) {
+    notifiedPmeIds.add(assignedPME._id.toString());
     await createNotification(
       assignedPME._id,
       'report_assigned',
       'Nouveau rapport de déchets',
-      `Un nouveau rapport de déchets a été assigné à votre zone`,
+      `Un nouveau rapport de déchet (${category}) a été assigné à votre zone à ${explicitCommune || 'Conakry'}.`,
       { type: 'report', id: report._id },
       'high',
       `/pme/reports/${report._id}`
     );
+  }
+
+  // 2. Notifier la Mairie et TOUTES les PME de la commune du signalement
+  const targetCommune = explicitCommune || report.location?.commune;
+  if (targetCommune) {
+    const cleanCommune = targetCommune.replace(/^mairie\s+(de\s+|d')?/i, '').replace(/^commune\s+(de\s+|d')?/i, '').trim();
+
+    // A. Notifier toutes les Mairies de cette commune
+    const mairies = await User.find({
+      role: 'mairie',
+      isActive: true,
+      $or: [
+        { 'mairieInfo.commune': { $regex: new RegExp(cleanCommune, 'i') } },
+        { 'location.commune': { $regex: new RegExp(cleanCommune, 'i') } },
+        { name: { $regex: new RegExp(cleanCommune, 'i') } }
+      ]
+    });
+    for (const mairie of mairies) {
+      await createNotification(
+        mairie._id,
+        'new_report',
+        'Nouveau signalement citoyen',
+        `Nouveau signalement de déchet (${category}) enregistré dans votre commune (${cleanCommune}).`,
+        { type: 'report', id: report._id, commune: cleanCommune },
+        'high',
+        `/mairie/reports/${report._id}`
+      );
+    }
+
+    // B. Notifier TOUTES les PME de cette commune
+    const pmes = await User.find({
+      role: 'pme',
+      isActive: true,
+      $or: [
+        { 'location.commune': { $regex: new RegExp(cleanCommune, 'i') } },
+        { 'location.address': { $regex: new RegExp(cleanCommune, 'i') } },
+        { 'location.city': { $regex: new RegExp(cleanCommune, 'i') } },
+        { 'pmeInfo.businessName': { $regex: new RegExp(cleanCommune, 'i') } },
+        { name: { $regex: new RegExp(cleanCommune, 'i') } }
+      ]
+    });
+
+    for (const pme of pmes) {
+      if (!notifiedPmeIds.has(pme._id.toString())) {
+        await createNotification(
+          pme._id,
+          'new_report',
+          'Nouveau signalement dans votre localité',
+          `Un nouveau signalement de déchet (${category}) est disponible dans votre commune (${cleanCommune}).`,
+          { type: 'report', id: report._id, commune: cleanCommune },
+          'high',
+          `/pme/reports/${report._id}`
+        );
+        notifiedPmeIds.add(pme._id.toString());
+      }
+    }
+  }
+
+  // Notify Citizen who created the report with real creation timestamp
+  try {
+    const reportDate = report.createdAt || new Date();
+    const dateFormatted = new Intl.DateTimeFormat('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      timeZone: 'Africa/Conakry'
+    }).format(reportDate);
+
+    const timeFormatted = new Intl.DateTimeFormat('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Africa/Conakry'
+    }).format(reportDate);
+
+    await createNotification(
+      citizen,
+      'report_created',
+      'Confirmation de votre signalement',
+      `Merci pour votre signalement. Votre signalement sera pris en compte par les autorités. Signalement effectué le ${dateFormatted} à ${timeFormatted}.`,
+      { type: 'report', id: report._id },
+      'medium',
+      '/dashboard-citoyen'
+    );
+  } catch (err) {
+    console.error('Erreur lors de la création de la notification citoyen:', err);
   }
 
   return report;
@@ -148,23 +281,43 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
     throw new Error('Report not found');
   }
 
+  // Si le signalement est déjà assigné à une autre PME, vérifier la compatibilité
   if (report.assignedPME && report.assignedPME.toString() !== pmeId.toString()) {
-    throw new Error('Not authorized to update this report');
+    const pme = await User.findById(pmeId);
+    const pmeCommune = pme?.location?.commune || '';
+    const cleanPmeCommune = pmeCommune.replace(/^commune\s+(de\s+|d')?/i, '').trim();
+    const isSameCommune = cleanPmeCommune && report.location?.commune && 
+      report.location.commune.toLowerCase().includes(cleanPmeCommune.toLowerCase());
+    if (!isSameCommune) {
+      throw new Error('Not authorized to update this report');
+    }
   }
 
-  const validStatuses = ['reçu', 'acceptée', 'en_route', 'collectée', 'livrée_ztt', 'rejetée'];
+  // Si le signalement n'était pas encore assigné, l'assigner à cette PME qui le prend en charge
+  if (!report.assignedPME) {
+    report.assignedPME = pmeId;
+  }
+
+  // Normalisation des statuts acceptés
+  let normalizedStatus = status;
+  if (status === 'accepté') normalizedStatus = 'acceptée';
+  if (status === 'en route' || status === 'enRoute') normalizedStatus = 'en_route';
+  if (status === 'collecté') normalizedStatus = 'collectée';
+  if (status === 'rejeté') normalizedStatus = 'rejetée';
+
+  const validStatuses = ['reçu', 'accepté', 'acceptée', 'en_route', 'en route', 'collecté', 'collectée', 'livrée_ztt', 'rejeté', 'rejetée'];
   if (!validStatuses.includes(status)) {
-    throw new Error('Invalid status');
+    throw new Error('Invalid status: ' + status);
   }
 
-  report.status = status;
+  report.status = normalizedStatus;
   
-  if (status === 'collectée') {
+  if (normalizedStatus === 'collectée') {
     report.collectionDate = new Date();
     report.collectionNotes = notes;
   }
 
-  if (status === 'livrée_ztt') {
+  if (normalizedStatus === 'livrée_ztt') {
     report.deliveredToZTTDate = new Date();
   }
 
@@ -174,9 +327,9 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
   await createNotification(
     report.citizen,
     'report_status_update',
-    'Statut du rapport mis à jour',
-    `Votre rapport de déchets est maintenant: ${status}`,
-    { type: 'report', id: report._id },
+    'Statut du signalement mis à jour',
+    `Votre signalement de déchet est désormais: ${normalizedStatus}`,
+    { type: 'report', id: report._id, status: normalizedStatus },
     'medium',
     `/citizen/reports/${report._id}`
   );
@@ -220,9 +373,18 @@ exports.assignCollector = async (reportId, pmeId, collectorId) => {
   return report;
 };
 
-// Get reports for PME
+// Get reports for PME (visibilité sur les signalements assignés ET les signalements de la commune)
 exports.getPMEReports = async (pmeId, filters = {}) => {
-  const query = { assignedPME: pmeId };
+  const pme = await User.findById(pmeId);
+  const pmeCommune = pme?.location?.commune || '';
+  const cleanPmeCommune = pmeCommune.replace(/^commune\s+(de\s+|d')?/i, '').trim();
+
+  const queryConditions = [{ assignedPME: pmeId }];
+  if (cleanPmeCommune) {
+    queryConditions.push({ 'location.commune': { $regex: new RegExp(cleanPmeCommune, 'i') } });
+  }
+
+  const query = { $or: queryConditions };
   
   if (filters.status) {
     query.status = filters.status;

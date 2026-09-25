@@ -11,6 +11,8 @@ router.put('/profile', userController.updateProfile);
 router.get('/notifications', userController.getNotifications);
 router.put('/notifications/:id/read', userController.markNotificationRead);
 router.put('/notifications/read-all', userController.markAllNotificationsRead);
+router.delete('/notifications/:id', userController.deleteNotification);
+router.delete('/notifications', userController.deleteAllNotifications);
 
 module.exports = router;
 

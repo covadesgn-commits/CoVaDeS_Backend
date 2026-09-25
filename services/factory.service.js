@@ -93,23 +93,32 @@ exports.markRecovered = async (materialId, factoryId) => {
 
 // Create product
 exports.createProduct = async (factoryId, productData, images) => {
-  const { name, description, price, stock, category, materials, currency } = productData;
+  const { name, description, price, stock, category, materials, currency, isOnPromo, promoDiscount, promoPrice } = productData;
 
-  // Upload images to Cloudinary
-  const imageUrls = [];
+  // Handle images from JSON payload or Multer files
+  const imageUrls = Array.isArray(productData.images) ? [...productData.images] : (productData.image ? [productData.image] : []);
   if (images && images.length > 0) {
     for (const image of images) {
-      try {
-        const result = await cloudinary.uploader.upload(image.path, {
-          folder: 'ecocollect/products',
-          resource_type: 'image'
-        });
-        imageUrls.push(result.secure_url);
-      } catch (error) {
-        console.error('Cloudinary upload error:', error);
+      if (process.env.CLOUDINARY_CLOUD_NAME) {
+        try {
+          const result = await cloudinary.uploader.upload(image.path, {
+            folder: 'ecocollect/products',
+            resource_type: 'image'
+          });
+          imageUrls.push(result.secure_url);
+        } catch (error) {
+          console.error('Cloudinary upload error:', error);
+          imageUrls.push(`/uploads/${image.filename || image.path.split('/').pop()}`);
+        }
+      } else {
+        imageUrls.push(`/uploads/${image.filename || image.path.split('/').pop()}`);
       }
     }
   }
+
+  const calculatedPromoPrice = (isOnPromo && promoDiscount && promoDiscount > 0)
+    ? Math.round(price * (1 - promoDiscount / 100))
+    : (promoPrice || price);
 
   const product = await FactoryProduct.create({
     factory: factoryId,
@@ -117,11 +126,15 @@ exports.createProduct = async (factoryId, productData, images) => {
     description,
     images: imageUrls,
     price,
-    currency: currency || 'XOF',
+    currency: currency || 'GNF',
     stock,
-    category,
+    category: category || 'autre',
     materials: materials || [],
-    isPublished: true // Automatically publish to marketplace
+    isOnPromo: isOnPromo === true || isOnPromo === 'true',
+    promoDiscount: promoDiscount ? parseFloat(promoDiscount) : 0,
+    promoPrice: calculatedPromoPrice,
+    isPublished: true, // Automatically publish to marketplace
+    isAvailable: true
   });
 
   return product;
@@ -157,7 +170,7 @@ exports.updateProduct = async (productId, factoryId, updateData) => {
     throw new Error('Not authorized');
   }
 
-  const allowedUpdates = ['name', 'description', 'price', 'stock', 'category', 'materials', 'isAvailable', 'isPublished'];
+  const allowedUpdates = ['name', 'description', 'price', 'stock', 'category', 'materials', 'isAvailable', 'isPublished', 'isOnPromo', 'promoDiscount', 'promoPrice'];
   const updates = {};
 
   Object.keys(updateData).forEach(key => {
@@ -165,6 +178,11 @@ exports.updateProduct = async (productId, factoryId, updateData) => {
       updates[key] = updateData[key];
     }
   });
+
+  if (updates.isOnPromo && updates.promoDiscount && updates.promoDiscount > 0) {
+    const basePrice = updates.price || product.price;
+    updates.promoPrice = Math.round(basePrice * (1 - updates.promoDiscount / 100));
+  }
 
   Object.assign(product, updates);
   await product.save();

@@ -9,6 +9,7 @@ router.use(protect);
 router.get('/available', abonnementController.getAvailablePMEs);
 router.get('/active', abonnementController.getActiveAbonnement);
 router.post('/pay', abonnementController.paySubscription);
+router.post('/prestation-request', abonnementController.requestPrestation);
 router.post('/cancel', abonnementController.cancelActiveAbonnement);
 router.get('/my-subscriptions', abonnementController.getMySubscriptions);
 

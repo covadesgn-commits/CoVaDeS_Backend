@@ -25,8 +25,8 @@ const productSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF', 'XOF', 'EUR', 'USD'],
+    default: 'GNF'
   },
   stock: {
     type: Number,
@@ -46,6 +46,18 @@ const productSchema = new mongoose.Schema({
   isAvailable: {
     type: Boolean,
     default: true
+  },
+  isOnPromo: {
+    type: Boolean,
+    default: false
+  },
+  promoDiscount: {
+    type: Number, // percentage, e.g. 20 for 20%
+    default: 0
+  },
+  promoPrice: {
+    type: Number,
+    default: 0
   },
   isPublished: {
     type: Boolean,

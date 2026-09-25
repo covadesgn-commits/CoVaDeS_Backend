@@ -18,6 +18,16 @@ const notificationSchema = new mongoose.Schema({
       'payment_received',
       'system_alert',
       'pme_registration',
+      'pme_validation',
+      'pme_rejection',
+      'ztt_registration',
+      'ztt_validation',
+      'ztt_rejection',
+      'new_message',
+      'new_subscription',
+      'new_report',
+      'report_created',
+      'prestation_request',
       'other'
     ],
     required: true

@@ -60,6 +60,23 @@ exports.getStatistics = async (commune = null) => {
   const totalZTTEntries = await ZTTEntry.countDocuments();
   const totalMaterialsAvailable = await MaterialAvailable.countDocuments({ status: 'disponible' });
 
+  // Calcul du tonnage total ZTT et recyclé
+  const zttWeightAgg = await ZTTEntry.aggregate([
+    { $group: { _id: null, totalKg: { $sum: '$receivedWeight' } } }
+  ]);
+  const totalZttWeightTons = zttWeightAgg[0] ? Number((zttWeightAgg[0].totalKg / 1000).toFixed(2)) : 0;
+
+  const recycledAgg = await MaterialAvailable.aggregate([
+    { $match: { status: { $in: ['réservé', 'récupéré'] } } },
+    { $group: { _id: null, totalKg: { $sum: '$quantity' } } }
+  ]);
+  const totalRecycledTons = recycledAgg[0] ? Number((recycledAgg[0].totalKg / 1000).toFixed(2)) : 0;
+
+  const cleaned = cleanCommuneName(commune);
+  const pmesCount = await User.countDocuments(cleaned ? { role: 'pme', 'location.commune': { $regex: new RegExp(cleaned, 'i') }, isActive: true } : { role: 'pme', isActive: true });
+  const zttsCount = await User.countDocuments(cleaned ? { role: 'ztt', 'location.commune': { $regex: new RegExp(cleaned, 'i') }, isActive: true } : { role: 'ztt', isActive: true });
+  const factoriesCount = await User.countDocuments({ role: { $in: ['factory', 'usine'] }, isActive: true });
+
   const zones = await Zone.countDocuments({ isActive: true });
   const coveredZones = await Zone.countDocuments({ 
     isActive: true, 
@@ -74,6 +91,11 @@ exports.getStatistics = async (commune = null) => {
     totalCollected,
     totalZTTEntries,
     totalMaterialsAvailable,
+    totalZttWeightTons,
+    totalRecycledTons,
+    pmesCount,
+    zttsCount,
+    factoriesCount,
     zones: {
       total: zones,
       covered: coveredZones,
@@ -151,16 +173,30 @@ exports.getReportsByZone = async (zoneId) => {
   return reports;
 };
 
+// Helper to clean administrative prefixes
+function cleanCommuneName(raw) {
+  if (!raw) return '';
+  return raw
+    .replace(/^mairie\s+(de\s+|d')?/i, '')
+    .replace(/^commune\s+(de\s+|d')?/i, '')
+    .trim();
+}
+
 // Get PMEs in commune
 exports.getPmesInCommune = async (commune) => {
   const query = { role: 'pme' };
-  if (commune) {
-    query['location.commune'] = { $regex: new RegExp(commune, 'i') };
+  const cleaned = cleanCommuneName(commune);
+  if (cleaned) {
+    query['location.commune'] = { $regex: new RegExp(cleaned, 'i') };
   }
 
-  const pmes = await User.find(query).select('name phone email location isActive pmeInfo avatar');
+  const pmes = await User.find(query)
+    .select('name phone email location isActive pmeInfo avatar createdAt')
+    .sort({ createdAt: -1 });
   return pmes;
 };
+
+const { createNotification } = require('../utils/notifications');
 
 // Validate or reject PME
 exports.validatePme = async (pmeId, approved) => {
@@ -170,7 +206,56 @@ exports.validatePme = async (pmeId, approved) => {
     { $set: { 'pmeInfo.validationStatus': status, isActive: approved } },
     { new: true }
   );
+
+  if (pme) {
+    const pmeName = pme.pmeInfo?.businessName || pme.name;
+    const type = approved ? 'pme_validation' : 'pme_rejection';
+    const title = approved ? 'Inscription PME Validée !' : 'Inscription PME Refusée';
+    const message = approved
+      ? `Félicitations ! Votre PME "${pmeName}" a été validée par la Mairie. Vous pouvez désormais vous connecter et accéder à votre tableau de bord.`
+      : `Votre demande d'inscription pour la PME "${pmeName}" a été refusée par la Mairie. Veuillez vous rapprocher des services municipaux.`;
+    
+    await createNotification(pme._id, type, title, message, { type: 'user', id: pme._id }, 'high');
+  }
+
   return pme;
+};
+
+// Get ZTTs in commune
+exports.getZttsInCommune = async (commune) => {
+  const query = { role: 'ztt' };
+  const cleaned = cleanCommuneName(commune);
+  if (cleaned) {
+    query['location.commune'] = { $regex: new RegExp(cleaned, 'i') };
+  }
+
+  const ztts = await User.find(query)
+    .select('name phone email location isActive zttInfo avatar createdAt')
+    .sort({ createdAt: -1 });
+  return ztts;
+};
+
+// Validate or reject ZTT
+exports.validateZtt = async (zttId, approved) => {
+  const status = approved ? 'approved' : 'rejected';
+  const ztt = await User.findOneAndUpdate(
+    { _id: zttId, role: 'ztt' },
+    { $set: { 'zttInfo.validationStatus': status, isActive: approved } },
+    { new: true }
+  );
+
+  if (ztt) {
+    const zttName = ztt.zttInfo?.centerName || ztt.name;
+    const type = approved ? 'ztt_validation' : 'ztt_rejection';
+    const title = approved ? 'Inscription ZTT Validée !' : 'Inscription ZTT Refusée';
+    const message = approved
+      ? `Félicitations ! Votre centre de tri "${zttName}" a été validé par la Mairie. Vous pouvez désormais vous connecter et gérer vos réceptions et tris de déchets.`
+      : `Votre demande d'inscription pour le centre ZTT "${zttName}" a été refusée par la Mairie. Veuillez contacter les services municipaux.`;
+    
+    await createNotification(ztt._id, type, title, message, { type: 'user', id: ztt._id }, 'high');
+  }
+
+  return ztt;
 };
 
 // Assign Zone to PME

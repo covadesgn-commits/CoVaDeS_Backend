@@ -113,3 +113,45 @@ exports.markAllNotificationsRead = async (req, res, next) => {
   }
 };
 
+// @desc    Delete single notification
+// @route   DELETE /api/users/notifications/:id
+// @access  Private
+exports.deleteNotification = async (req, res, next) => {
+  try {
+    const notification = await Notification.findOneAndDelete({
+      _id: req.params.id,
+      user: req.user.id
+    });
+
+    if (!notification) {
+      return res.status(404).json({
+        success: false,
+        message: 'Notification non trouvée'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Notification supprimée avec succès'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete all notifications
+// @route   DELETE /api/users/notifications
+// @access  Private
+exports.deleteAllNotifications = async (req, res, next) => {
+  try {
+    await Notification.deleteMany({ user: req.user.id });
+    res.status(200).json({
+      success: true,
+      message: 'Toutes les notifications ont été supprimées'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+
