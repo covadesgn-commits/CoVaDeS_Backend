@@ -12,7 +12,10 @@ router.use(protect);
 router.post(
   '/',
   authorize('citizen'),
-  upload.array('photos', 5),
+  upload.fields([
+    { name: 'photos', maxCount: 5 },
+    { name: 'audio', maxCount: 1 }
+  ]),
   reportValidation,
   validate,
   reportController.createReport

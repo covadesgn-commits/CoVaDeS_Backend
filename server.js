@@ -22,6 +22,7 @@ const adminRoutes = require('./routes/admin.routes');
 const paymentRoutes = require('./routes/payment.routes');
 const abonnementRoutes = require('./routes/abonnement.routes');
 const messageRoutes = require('./routes/message.routes');
+const orderRoutes = require('./routes/order.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
@@ -65,6 +66,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/abonnements', abonnementRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/orders', orderRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -91,11 +93,34 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log(`🚀 Server running on http://${HOST}:${PORT}`);
   console.log(`📡 Local Network Access: http://192.168.1.113:${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
 });
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`❌ Erreur : Le port ${PORT} est déjà utilisé.`);
+    console.error(`💡 Pour libérer le port 5000 : fuser -k ${PORT}/tcp`);
+    process.exit(1);
+  } else {
+    console.error('❌ Erreur serveur :', err);
+    process.exit(1);
+  }
+});
+
+// Arrêt propre pour libérer le port immédiatement lors du redémarrage
+const gracefulShutdown = () => {
+  server.close(() => {
+    mongoose.connection.close(false).finally(() => {
+      process.exit(0);
+    });
+  });
+};
+
+process.on('SIGINT', gracefulShutdown);
+process.on('SIGTERM', gracefulShutdown);
 
 module.exports = app;
 

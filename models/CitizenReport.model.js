@@ -33,6 +33,14 @@ const reportSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  voiceNoteUrl: {
+    type: String,
+    default: null
+  },
+  voiceNoteDuration: {
+    type: Number,
+    default: 0
+  },
   photos: [{
     type: String, // Cloudinary URLs
     required: true

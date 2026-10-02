@@ -80,7 +80,12 @@ const userSchema = new mongoose.Schema({
   zttInfo: {
     centerName: String,
     capacity: Number,
-    address: String
+    address: String,
+    validationStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    }
   },
   // Factory specific fields
   factoryInfo: {

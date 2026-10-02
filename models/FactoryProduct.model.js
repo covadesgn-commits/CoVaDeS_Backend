@@ -37,7 +37,7 @@ const productSchema = new mongoose.Schema({
   category: {
     type: String,
     required: true,
-    enum: ['meuble', 'décoration', 'vêtement', 'accessoire', 'outil', 'autre']
+    enum: ['meuble', 'meubles', 'décoration', 'vêtement', 'accessoire', 'outil', 'briques', 'matériaux', 'pavés', 'autre']
   },
   materials: [{
     type: String,

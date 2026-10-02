@@ -1,6 +1,7 @@
 const MaterialAvailable = require('../models/MaterialAvailable.model');
 const FactoryProduct = require('../models/FactoryProduct.model');
 const CitizenReport = require('../models/CitizenReport.model');
+const Order = require('../models/Order.model');
 const { createNotification } = require('../utils/notifications');
 const cloudinary = require('../config/cloudinary');
 
@@ -214,15 +215,30 @@ exports.getFactoryStats = async (factoryId) => {
     factory: factoryId, 
     isAvailable: true 
   });
-  const totalSales = await FactoryProduct.aggregate([
-    { $match: { factory: factoryId } },
-    { $group: { 
-      _id: null, 
-      totalSold: { $sum: '$sales.totalSold' },
-      totalRevenue: { $sum: '$sales.totalRevenue' }
-    }}
-  ]);
 
+  const orders = await Order.find({ 'items.factory': factoryId });
+  let totalRevenue = 0;
+  let totalSold = 0;
+  let pendingOrders = 0;
+  let deliveredOrders = 0;
+
+  for (const ord of orders) {
+    const st = (ord.orderStatus || '').toLowerCase();
+    if (st === 'confirmed' || st === 'processing' || st === 'en_cours' || st.includes('attente')) {
+      pendingOrders++;
+    } else if (st === 'delivered' || st === 'completed' || st.includes('livr')) {
+      deliveredOrders++;
+    }
+
+    for (const it of ord.items) {
+      if (it.factory && it.factory.toString() === factoryId.toString()) {
+        totalSold += (it.quantity || 1);
+        totalRevenue += (it.subtotal || (it.price * (it.quantity || 1)));
+      }
+    }
+  }
+
+  const availableMaterialsCount = await MaterialAvailable.countDocuments({ status: 'disponible' });
   const materialsRequested = await MaterialAvailable.countDocuments({
     'reservedBy.factory': factoryId
   });
@@ -234,8 +250,12 @@ exports.getFactoryStats = async (factoryId) => {
   return {
     totalProducts,
     availableProducts,
-    totalSold: totalSales[0]?.totalSold || 0,
-    totalRevenue: totalSales[0]?.totalRevenue || 0,
+    totalOrders: orders.length,
+    pendingOrders,
+    deliveredOrders,
+    totalSold,
+    totalRevenue,
+    availableMaterialsCount,
     materialsRequested,
     materialsRecovered
   };

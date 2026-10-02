@@ -6,8 +6,20 @@ const { createNotification } = require('../utils/notifications');
 const cloudinary = require('../config/cloudinary');
 
 // Create report
-exports.createReport = async (reportData, photos) => {
+exports.createReport = async (reportData, files) => {
   const { citizen, category, size, description, priority } = reportData;
+
+  // Extract photos and audio from files (supporting both upload.array and upload.fields)
+  let photos = [];
+  let audioFile = null;
+
+  if (Array.isArray(files)) {
+    photos = files.filter(f => f.fieldname === 'photos' || f.mimetype.startsWith('image/'));
+    audioFile = files.find(f => f.fieldname === 'audio' || f.mimetype.startsWith('audio/'));
+  } else if (files && typeof files === 'object') {
+    photos = files.photos || [];
+    audioFile = (files.audio && files.audio.length > 0) ? files.audio[0] : null;
+  }
 
   // Build location object if sent as individual fields
   let location = reportData.location;
@@ -46,6 +58,26 @@ exports.createReport = async (reportData, photos) => {
       }
     }
   }
+
+  // Upload audio voice note
+  let voiceNoteUrl = null;
+  if (audioFile) {
+    if (process.env.CLOUDINARY_CLOUD_NAME) {
+      try {
+        const result = await cloudinary.uploader.upload(audioFile.path, {
+          folder: 'ecocollect/reports/audio',
+          resource_type: 'video' // Cloudinary stores audio under 'video' resource_type
+        });
+        voiceNoteUrl = result.secure_url;
+      } catch (err) {
+        console.error('Cloudinary audio upload error, using local fallback:', err);
+        voiceNoteUrl = `/uploads/${audioFile.filename || audioFile.path.split('/').pop()}`;
+      }
+    } else {
+      voiceNoteUrl = `/uploads/${audioFile.filename || audioFile.path.split('/').pop()}`;
+    }
+  }
+  const voiceNoteDuration = parseFloat(reportData.voiceNoteDuration || reportData.voice_note_duration || 0);
 
   // Reverse geocode to get address if not provided
   const [longitude, latitude] = location.coordinates;
@@ -109,6 +141,8 @@ exports.createReport = async (reportData, photos) => {
     size,
     description,
     photos: photoUrls,
+    voiceNoteUrl,
+    voiceNoteDuration,
     location: {
       ...location,
       address: explicitAddress,

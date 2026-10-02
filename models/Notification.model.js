@@ -14,6 +14,9 @@ const notificationSchema = new mongoose.Schema({
       'collection_scheduled',
       'material_available',
       'pickup_request',
+      'new_order',
+      'order_confirmed',
+      'order_status_update',
       'product_order',
       'payment_received',
       'system_alert',
@@ -43,7 +46,7 @@ const notificationSchema = new mongoose.Schema({
   relatedEntity: {
     type: {
       type: String,
-      enum: ['report', 'material', 'product', 'payment', 'user', 'other']
+      enum: ['report', 'material', 'product', 'payment', 'user', 'order', 'other']
     },
     id: {
       type: mongoose.Schema.Types.ObjectId,

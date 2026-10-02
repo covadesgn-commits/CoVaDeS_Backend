@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const factoryController = require('../controllers/factory.controller');
+const orderController = require('../controllers/order.controller');
 const { protect, authorize } = require('../middleware/auth.middleware');
 const upload = require('../middleware/upload.middleware');
 const { productValidation, validate } = require('../utils/validation');
@@ -9,6 +10,8 @@ const { productValidation, validate } = require('../utils/validation');
 router.use(protect);
 router.use(authorize('factory', 'usine'));
 
+router.get('/orders', orderController.getFactoryOrders);
+router.put('/orders/:id/status', orderController.updateOrderStatus);
 router.get('/materials', factoryController.getAvailableMaterials);
 router.post('/materials/:id/request-pickup', factoryController.requestPickup);
 router.put('/materials/:id/recover', factoryController.markRecovered);

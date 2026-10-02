@@ -54,6 +54,6 @@ exports.productValidation = [
   body('name').trim().notEmpty().withMessage('Product name is required'),
   body('price').isFloat({ min: 0 }).withMessage('Price must be a positive number'),
   body('stock').isInt({ min: 0 }).withMessage('Stock must be a non-negative integer'),
-  body('category').optional().isIn(['meuble', 'décoration', 'vêtement', 'accessoire', 'outil', 'autre']).withMessage('Invalid category')
+  body('category').optional().isIn(['meuble', 'meubles', 'décoration', 'vêtement', 'accessoire', 'outil', 'briques', 'matériaux', 'pavés', 'autre']).withMessage('Invalid category')
 ];
 

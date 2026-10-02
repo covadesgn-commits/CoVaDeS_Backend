@@ -23,7 +23,7 @@ const paymentSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'processing', 'completed', 'failed', 'cancelled', 'refunded'],
+    enum: ['pending', 'processing', 'successful', 'completed', 'failed', 'cancelled', 'refunded'],
     default: 'pending'
   },
   // Payment purpose

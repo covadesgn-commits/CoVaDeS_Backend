@@ -77,6 +77,18 @@ exports.getStatistics = async (commune = null) => {
   const zttsCount = await User.countDocuments(cleaned ? { role: 'ztt', 'location.commune': { $regex: new RegExp(cleaned, 'i') }, isActive: true } : { role: 'ztt', isActive: true });
   const factoriesCount = await User.countDocuments({ role: { $in: ['factory', 'usine'] }, isActive: true });
 
+  const pendingPmesCount = await User.countDocuments(
+    cleaned
+      ? { role: 'pme', 'location.commune': { $regex: new RegExp(cleaned, 'i') }, 'pmeInfo.validationStatus': 'pending' }
+      : { role: 'pme', 'pmeInfo.validationStatus': 'pending' }
+  );
+  const pendingZttsCount = await User.countDocuments(
+    cleaned
+      ? { role: 'ztt', 'location.commune': { $regex: new RegExp(cleaned, 'i') }, 'zttInfo.validationStatus': 'pending' }
+      : { role: 'ztt', 'zttInfo.validationStatus': 'pending' }
+  );
+  const pendingValidationsCount = pendingPmesCount + pendingZttsCount;
+
   const zones = await Zone.countDocuments({ isActive: true });
   const coveredZones = await Zone.countDocuments({ 
     isActive: true, 
@@ -96,6 +108,9 @@ exports.getStatistics = async (commune = null) => {
     pmesCount,
     zttsCount,
     factoriesCount,
+    pendingPmesCount,
+    pendingZttsCount,
+    pendingValidationsCount,
     zones: {
       total: zones,
       covered: coveredZones,

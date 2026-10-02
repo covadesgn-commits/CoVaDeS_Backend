@@ -59,3 +59,32 @@ exports.authorize = (...roles) => {
   };
 };
 
+// Ensure ZTT is validated and approved by Mairie before performing sorting operations
+exports.requireApprovedZtt = (req, res, next) => {
+  if (req.user.role === 'ztt') {
+    const status = req.user.zttInfo?.validationStatus;
+    if (status !== 'approved' || !req.user.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Opération refusée : votre centre ZTT n'a pas encore été validé par la Mairie de votre commune."
+      });
+    }
+  }
+  next();
+};
+
+// Ensure PME is validated and approved by Mairie before operational collection
+exports.requireApprovedPme = (req, res, next) => {
+  if (req.user.role === 'pme') {
+    const status = req.user.pmeInfo?.validationStatus;
+    if (status !== 'approved' || !req.user.isActive) {
+      return res.status(403).json({
+        success: false,
+        message: "Opération refusée : votre PME n'a pas encore été validée par la Mairie de votre commune."
+      });
+    }
+  }
+  next();
+};
+
+

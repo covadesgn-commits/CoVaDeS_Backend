@@ -263,6 +263,13 @@ exports.login = async (identifier, password) => {
       }
       throw new Error("Votre compte PME est en attente de validation par la Mairie de votre localité. Vous recevrez une notification dès que votre demande aura été acceptée.");
     }
+    if (user.role === 'ztt') {
+      const status = user.zttInfo?.validationStatus;
+      if (status === 'rejected') {
+        throw new Error("Votre demande d'inscription ZTT a été refusée par la Mairie. Veuillez vous rapprocher des services administratifs de votre commune.");
+      }
+      throw new Error("Votre centre ZTT est en attente de validation par la Mairie de votre localité. Vous recevrez une notification dès que votre demande aura été acceptée.");
+    }
     throw new Error('Account is deactivated');
   }
 
