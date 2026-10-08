@@ -43,14 +43,87 @@ app.use(express.urlencoded({ extended: true }));
 // Static files (for uploaded images)
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// MongoDB connection
+// MongoDB connection & resilience configuration
 const sanitizeDbUri = (uri) => uri ? uri.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '';
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecocollect', {
-  useNewUrlParser: true,
-  useUnifiedTopology: true,
-})
-.then(() => console.log('✅ MongoDB connected successfully'))
-.catch((err) => console.error(`❌ MongoDB connection failed: ${err.message}`));
+const rawMongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/ecocollect';
+
+console.log(`📡 Connecting to MongoDB Atlas: ${sanitizeDbUri(rawMongoUri)}`);
+
+mongoose.set('strictQuery', false);
+
+// MongoDB connection event listeners
+mongoose.connection.on('connected', () => {
+  console.log('✅ MongoDB connected successfully');
+});
+
+mongoose.connection.on('error', (err) => {
+  console.error(`❌ MongoDB connection error: ${err.message}`);
+});
+
+mongoose.connection.on('disconnected', () => {
+  console.warn('⚠️ MongoDB disconnected. Attempting to reconnect...');
+});
+
+mongoose.connection.on('reconnected', () => {
+  console.log('🔄 MongoDB reconnected successfully');
+});
+
+// Initial connection with robust timeouts (fail-fast instead of 30s freeze)
+mongoose.connect(rawMongoUri, {
+  serverSelectionTimeoutMS: 5000,
+  connectTimeoutMS: 10000,
+  socketTimeoutMS: 45000,
+}).catch((err) => {
+  console.error(`❌ Initial MongoDB connection failed: ${err.message}`);
+  console.warn('⚠️ Server will remain running; requests requiring DB will return 503 until connection is restored.');
+});
+
+// Health check endpoints (/health & /api/health)
+const handleHealthCheck = (req, res) => {
+  const readyState = mongoose.connection.readyState;
+  const isDbConnected = readyState === 1;
+  const dbStatusMap = {
+    0: 'disconnected',
+    1: 'connected',
+    2: 'connecting',
+    3: 'disconnecting'
+  };
+
+  const responsePayload = {
+    status: isDbConnected ? 'OK' : 'DEGRADED',
+    message: isDbConnected ? 'CoVaDeS API is healthy' : 'CoVaDeS API is running but database is not connected',
+    uptimeSeconds: Math.floor(process.uptime()),
+    services: {
+      server: 'healthy',
+      database: {
+        status: dbStatusMap[readyState] || 'unknown',
+        readyState: readyState
+      }
+    },
+    timestamp: new Date().toISOString()
+  };
+
+  const statusCode = isDbConnected ? 200 : 503;
+  return res.status(statusCode).json(responsePayload);
+};
+
+app.get('/health', handleHealthCheck);
+app.get('/api/health', handleHealthCheck);
+
+// Guard middleware for API routes: fast-fail if DB is completely disconnected
+app.use('/api', (req, res, next) => {
+  // Allow health check without DB
+  if (req.path === '/health') return next();
+  
+  // If disconnected (0), immediately notify client rather than letting Mongoose buffer freeze for 10-30s
+  if (mongoose.connection.readyState === 0) {
+    return res.status(503).json({
+      success: false,
+      message: 'La base de données CoVaDeS est temporairement inaccessible. Veuillez réessayer dans quelques instants.'
+    });
+  }
+  next();
+});
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -68,22 +141,11 @@ app.use('/api/abonnements', abonnementRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/orders', orderRoutes);
 
-// Health check
-app.get('/api/health', (req, res) => {
-  const isDbConnected = mongoose.connection.readyState === 1;
-  res.status(200).json({
-    status: 'OK',
-    message: 'EcoCollect API is running',
-    database: isDbConnected ? 'connected' : 'disconnected',
-    timestamp: new Date().toISOString()
-  });
-});
-
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
-    message: 'Route not found'
+    message: `Route not found: ${req.method} ${req.originalUrl}`
   });
 });
 
@@ -94,8 +156,7 @@ const PORT = process.env.PORT || 5000;
 const HOST = process.env.HOST || '0.0.0.0';
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`🚀 Server running on http://${HOST}:${PORT}`);
-  console.log(`📡 Local Network Access: http://192.168.1.113:${PORT}`);
+  console.log(`🚀 CoVaDeS Server running on http://${HOST}:${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
 });
 

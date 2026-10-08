@@ -231,11 +231,23 @@ exports.resendOTP = async (phone) => {
 // Login with password (phone, email or name)
 exports.login = async (identifier, password) => {
   const cleanId = identifier.trim();
+  const escapedId = cleanId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  
+  // Normalisation des numéros de téléphone (ex: +224 620... ou 620...)
+  const phoneVariants = [cleanId];
+  if (cleanId.startsWith('+224')) {
+    phoneVariants.push(cleanId.replace('+224', ''));
+  } else if (cleanId.startsWith('00224')) {
+    phoneVariants.push(cleanId.replace('00224', ''));
+  } else if (/^\d{9}$/.test(cleanId)) {
+    phoneVariants.push(`+224${cleanId}`);
+  }
+
   const query = {
     $or: [
       { email: cleanId.toLowerCase() },
-      { phone: cleanId },
-      { name: { $regex: new RegExp(`^${cleanId}$`, 'i') } }
+      { phone: { $in: phoneVariants } },
+      { name: { $regex: new RegExp(`^${escapedId}$`, 'i') } }
     ]
   };
 

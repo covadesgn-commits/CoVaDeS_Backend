@@ -57,7 +57,7 @@ exports.login = async (req, res, next) => {
     if (!identifier || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Veuillez fournir votre email/nom et votre mot de passe.'
+        message: 'Veuillez fournir votre numéro de téléphone ou email et votre mot de passe.'
       });
     }
     const result = await authService.login(identifier, password);
@@ -66,6 +66,18 @@ exports.login = async (req, res, next) => {
       data: result
     });
   } catch (error) {
+    if (error.message === 'Invalid credentials' || error.message.toLowerCase().includes('invalid credentials') || error.message.includes('Password not set')) {
+      return res.status(401).json({
+        success: false,
+        message: 'Numéro de téléphone ou mot de passe incorrect.'
+      });
+    }
+    if (error.message.includes('en attente de validation') || error.message.includes('refusée') || error.message.includes('deactivated')) {
+      return res.status(403).json({
+        success: false,
+        message: error.message
+      });
+    }
     next(error);
   }
 };
