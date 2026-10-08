@@ -68,10 +68,11 @@ mongoose.connection.on('reconnected', () => {
   console.log('🔄 MongoDB reconnected successfully');
 });
 
-// Initial connection with robust timeouts (fail-fast instead of 30s freeze)
+// Initial connection with Atlas recommended timeouts
 mongoose.connect(rawMongoUri, {
-  serverSelectionTimeoutMS: 5000,
-  connectTimeoutMS: 10000,
+  serverSelectionTimeoutMS: 30000,
+  connectTimeoutMS: 30000,
+  maxPoolSize: 10,
   socketTimeoutMS: 45000,
 }).catch((err) => {
   console.error(`❌ Initial MongoDB connection failed: ${err.message}`);

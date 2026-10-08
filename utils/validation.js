@@ -18,7 +18,7 @@ exports.validate = (req, res, next) => {
 exports.registerValidation = [
   body('name').trim().notEmpty().withMessage('Le nom est requis'),
   body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis'),
-  body('role').isIn(['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin']).withMessage('Rôle invalide'),
+  body('role').isIn(['citizen', 'citoyen', 'pme', 'ztt', 'factory', 'usine', 'mairie', 'marketplace', 'admin']).withMessage('Rôle invalide'),
   body('password').optional().isLength({ min: 6 }).withMessage('Le mot de passe doit contenir au moins 6 caractères')
 ];
 
