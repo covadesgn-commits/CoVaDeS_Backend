@@ -3,7 +3,14 @@
  * Creates default waste categories and admin user if they don't exist
  */
 
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+
+// Sur certains postes Windows, Node utilise 127.0.0.1 comme DNS et ne peut pas
+// résoudre les enregistrements SRV de MongoDB Atlas (mongodb+srv://).
+const dns = require('dns');
+if (dns.getServers().every((s) => s === '127.0.0.1' || s === '::1')) {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+}
 const mongoose = require('mongoose');
 const User = require('../models/User.model');
 const WasteCategory = require('../models/WasteCategory.model');

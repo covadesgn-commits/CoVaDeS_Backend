@@ -6,7 +6,14 @@ const dotenv = require('dotenv');
 const path = require('path');
 
 // Load environment variables
-dotenv.config();
+dotenv.config({ path: path.join(__dirname, '.env') });
+
+// Sur certains postes Windows, Node utilise 127.0.0.1 comme DNS et ne peut pas
+// résoudre les enregistrements SRV de MongoDB Atlas (mongodb+srv://).
+const dns = require('dns');
+if (dns.getServers().every((s) => s === '127.0.0.1' || s === '::1')) {
+  dns.setServers(['8.8.8.8', '1.1.1.1']);
+}
 
 // Import routes
 const authRoutes = require('./routes/auth.routes');
@@ -41,6 +48,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // MongoDB connection
+if (!process.env.MONGODB_URI) {
+  console.warn('⚠️ MONGODB_URI non définie : connexion à MongoDB local (localhost:27017)');
+}
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecocollect', {
   useNewUrlParser: true,
   useUnifiedTopology: true,
@@ -60,6 +70,15 @@ app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
+
+// Root
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'CoVaDeS API is running',
+    health: '/api/health'
+  });
+});
 
 // Health check
 app.get('/api/health', (req, res) => {
