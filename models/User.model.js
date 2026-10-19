@@ -112,9 +112,10 @@ userSchema.pre('save', async function(next) {
 
 // Generate JWT token
 userSchema.methods.generateToken = function() {
+  const secret = process.env.JWT_SECRET || 'covades_jwt_secret_dev_key_2026';
   return jwt.sign(
     { id: this._id, role: this.role },
-    process.env.JWT_SECRET,
+    secret,
     { expiresIn: process.env.JWT_EXPIRE || '7d' }
   );
 };

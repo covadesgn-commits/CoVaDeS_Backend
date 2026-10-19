@@ -18,7 +18,8 @@ exports.protect = async (req, res, next) => {
 
   try {
     // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const secret = process.env.JWT_SECRET || 'covades_jwt_secret_dev_key_2026';
+    const decoded = jwt.verify(token, secret);
 
     // Get user from token
     req.user = await User.findById(decoded.id).select('-password');

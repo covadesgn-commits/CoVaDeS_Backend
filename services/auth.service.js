@@ -107,8 +107,18 @@ exports.resendOTP = async (phone) => {
 };
 
 // Login with password
-exports.login = async (phone, password) => {
-  const user = await User.findOne({ phone }).select('+password');
+exports.login = async (identifier, password) => {
+  if (!identifier) {
+    throw new Error('Identifiant (téléphone ou email) requis');
+  }
+
+  const cleanId = String(identifier).trim();
+  const isEmail = cleanId.includes('@');
+  const query = isEmail
+    ? { email: cleanId.toLowerCase() }
+    : { $or: [{ phone: cleanId }, { phone: cleanId.replace(/\s+/g, '') }] };
+
+  const user = await User.findOne(query).select('+password');
 
   if (!user) {
     throw new Error('Invalid credentials');
