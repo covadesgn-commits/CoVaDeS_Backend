@@ -113,3 +113,66 @@ exports.markAllNotificationsRead = async (req, res, next) => {
   }
 };
 
+// @desc    Register / Update FCM device token
+// @route   POST /api/users/fcm-token
+// @access  Private
+exports.registerFcmToken = async (req, res, next) => {
+  try {
+    const { token, deviceType } = req.body;
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: 'Jeton FCM requis'
+      });
+    }
+
+    // Retirer le jeton s'il existe déjà pour éviter les doublons
+    await User.findByIdAndUpdate(req.user.id, {
+      $pull: { fcmTokens: { token } }
+    });
+
+    // Ajouter le jeton avec timestamp à jour
+    await User.findByIdAndUpdate(
+      req.user.id,
+      {
+        $push: {
+          fcmTokens: {
+            token,
+            deviceType: deviceType || 'android',
+            lastUpdated: new Date()
+          }
+        }
+      },
+      { new: true }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Jeton FCM enregistré avec succès'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Remove FCM device token (logout)
+// @route   DELETE /api/users/fcm-token
+// @access  Private
+exports.removeFcmToken = async (req, res, next) => {
+  try {
+    const { token } = req.body;
+    if (token) {
+      await User.findByIdAndUpdate(req.user.id, {
+        $pull: { fcmTokens: { token } }
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Jeton FCM révoqué avec succès'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+

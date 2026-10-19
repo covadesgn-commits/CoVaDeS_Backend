@@ -3,15 +3,56 @@ const { generateOTP, getOTPExpiry, verifyOTP } = require('../utils/otp');
 const { sendOTP } = require('../utils/sms');
 const { createNotification } = require('../utils/notifications');
 
+function escapeRegex(text) {
+  return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+}
+
 // Register user
 exports.register = async (userData) => {
-  const { name, phone, email, role, password, location } = userData;
+  const {
+    name,
+    phone,
+    email,
+    role,
+    password,
+    location,
+    pmeInfo = {},
+    zttInfo = {},
+    factoryInfo = {},
+    mairieInfo = {},
+    ifu,
+    rccm,
+    businessName,
+    centerName,
+    factoryName
+  } = userData;
 
   // Check if user exists
   const existingUser = await User.findOne({ phone });
   if (existingUser) {
-    throw new Error('User with this phone number already exists');
+    throw new Error('Un utilisateur avec ce numéro de téléphone existe déjà');
   }
+
+  const isStructureNeedingValidation = role === 'pme' || role === 'ztt';
+  const validationStatus = isStructureNeedingValidation ? 'pending' : 'approved';
+  const isActive = !isStructureNeedingValidation; // Les PME et ZTT restent inactives en attente de validation
+
+  // Infos PME & ZTT
+  const finalPmeInfo = role === 'pme' ? {
+    businessName: businessName || pmeInfo.businessName || name,
+    ifu: ifu || pmeInfo.ifu || '',
+    rccm: rccm || pmeInfo.rccm || '',
+    licenseNumber: pmeInfo.licenseNumber || '',
+    validationStatus: 'pending',
+    collectors: []
+  } : undefined;
+
+  const finalZttInfo = role === 'ztt' ? {
+    centerName: centerName || zttInfo.centerName || name,
+    capacity: zttInfo.capacity || 0,
+    address: location?.address || zttInfo.address || '',
+    validationStatus: 'pending'
+  } : undefined;
 
   // Generate OTP
   const otp = generateOTP();
@@ -21,10 +62,16 @@ exports.register = async (userData) => {
   const user = await User.create({
     name,
     phone,
-    email,
+    email: email ? email.trim().toLowerCase() : undefined,
     role,
-    password: password || undefined, // Optional for OTP-based auth
+    password: password || undefined,
     location,
+    validationStatus,
+    isActive,
+    pmeInfo: finalPmeInfo,
+    zttInfo: finalZttInfo,
+    factoryInfo: role === 'factory' ? factoryInfo : undefined,
+    mairieInfo: role === 'mairie' ? mairieInfo : undefined,
     otp: {
       code: otp,
       expiresAt: otpExpiry
@@ -32,17 +79,97 @@ exports.register = async (userData) => {
     isPhoneVerified: false
   });
 
+  // Routage automatique vers la mairie compétente pour les PME et ZTT
+  if (isStructureNeedingValidation) {
+    try {
+      const commune = location?.commune ? location.commune.trim() : '';
+      let mairies = [];
+
+      if (commune) {
+        const communeRegex = new RegExp(`^${escapeRegex(commune)}$`, 'i');
+        mairies = await User.find({
+          role: 'mairie',
+          isActive: true,
+          $or: [
+            { 'location.commune': communeRegex },
+            { 'mairieInfo.commune': communeRegex }
+          ]
+        });
+      }
+
+      if (mairies.length > 0) {
+        user.assignedMairie = mairies[0]._id;
+        await user.save();
+
+        const structureTypeLabel = role === 'pme' ? 'PME de collecte' : 'centre de tri ZTT';
+        const notifType = role === 'pme' ? 'pme_registration' : 'ztt_registration';
+        const notifTitle = 'Nouvelle inscription en attente de validation';
+        const notifMessage = `Une nouvelle ${structureTypeLabel} vient de s'inscrire dans votre localité : "${name}".\nLocalité : ${commune || 'Non renseignée'}.\nStatut : En attente de validation.`;
+        const actionUrl = role === 'pme' ? '/mairie/pmes' : '/mairie/ztts';
+
+        for (const mairieUser of mairies) {
+          await createNotification(
+            mairieUser._id,
+            notifType,
+            notifTitle,
+            notifMessage,
+            { type: 'user', id: user._id },
+            'high',
+            actionUrl,
+            {
+              structureId: user._id.toString(),
+              structureName: name,
+              structureRole: role,
+              commune,
+              quartier: location?.quartier || '',
+              phone,
+              email: email || '',
+              createdAt: user.createdAt,
+              validationStatus: 'pending'
+            }
+          );
+        }
+        console.log(`✅ [auth.service] ${mairies.length} agent(s) de mairie notifié(s) pour "${name}" (${commune})`);
+      } else {
+        // Aucune mairie trouvée : conserver en attente, enregistrer l'anomalie et alerter les administrateurs
+        user.anomaly = `Aucune mairie trouvée pour la commune "${commune || 'non spécifiée'}"`;
+        await user.save();
+        console.warn(`⚠️ [auth.service] Aucune mairie trouvée pour la commune "${commune}". Inscription conservée en attente avec anomalie.`);
+
+        const admins = await User.find({ role: 'admin', isActive: true });
+        for (const adminUser of admins) {
+          await createNotification(
+            adminUser._id,
+            'system_alert',
+            'Anomalie inscription : Mairie introuvable',
+            `La structure "${name}" (${role.toUpperCase()}) s'est inscrite dans la localité "${commune || 'Inconnue'}", mais aucune mairie n'y est enregistrée.`,
+            { type: 'user', id: user._id },
+            'medium',
+            '/admin/users',
+            { structureId: user._id.toString(), commune, role }
+          );
+        }
+      }
+    } catch (notifErr) {
+      console.error('❌ [auth.service] Erreur non-bloquante lors du routage mairie :', notifErr);
+    }
+  }
+
   // Send OTP
-  await sendOTP(phone, otp);
+  sendOTP(phone, otp).catch(e => console.warn('SMS OTP non envoyé:', e.message));
 
   return {
     user: {
       id: user._id,
       name: user.name,
       phone: user.phone,
-      role: user.role
+      role: user.role,
+      validationStatus: user.validationStatus,
+      isActive: user.isActive
     },
-    message: 'OTP sent to your phone number'
+    message: isStructureNeedingValidation
+      ? 'Demande d\'inscription enregistrée avec succès. Votre compte est en attente de validation par la Mairie.'
+      : 'OTP sent to your phone number'
   };
 };
 
@@ -135,7 +262,14 @@ exports.login = async (identifier, password) => {
   }
 
   if (!user.isActive) {
-    throw new Error('Account is deactivated');
+    if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'pending') {
+      throw new Error('Votre compte est en attente de validation par la Mairie de votre localité.');
+    }
+    if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'rejected') {
+      const reason = user.rejectionReason ? ` Motif : ${user.rejectionReason}` : '';
+      throw new Error(`Votre demande d'inscription a été rejetée par la Mairie.${reason}`);
+    }
+    throw new Error('Votre compte est désactivé. Veuillez contacter le support.');
   }
 
   // Update last login

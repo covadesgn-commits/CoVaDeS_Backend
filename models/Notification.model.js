@@ -17,6 +17,10 @@ const notificationSchema = new mongoose.Schema({
       'product_order',
       'payment_received',
       'system_alert',
+      'pme_registration',
+      'ztt_registration',
+      'pme_validation',
+      'ztt_validation',
       'other'
     ],
     required: true
@@ -50,7 +54,15 @@ const notificationSchema = new mongoose.Schema({
     default: 'medium'
   },
   actionUrl: String, // URL to navigate when notification is clicked
-  metadata: mongoose.Schema.Types.Mixed
+  metadata: mongoose.Schema.Types.Mixed,
+  // Push Notification delivery tracking
+  pushStatus: {
+    type: String,
+    enum: ['pending', 'sent', 'failed', 'no_token', 'skipped'],
+    default: 'pending'
+  },
+  pushError: String,
+  pushSentAt: Date
 }, {
   timestamps: true
 });

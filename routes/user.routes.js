@@ -11,6 +11,8 @@ router.put('/profile', userController.updateProfile);
 router.get('/notifications', userController.getNotifications);
 router.put('/notifications/:id/read', userController.markNotificationRead);
 router.put('/notifications/read-all', userController.markAllNotificationsRead);
+router.post('/fcm-token', userController.registerFcmToken);
+router.delete('/fcm-token', userController.removeFcmToken);
 
 module.exports = router;
 

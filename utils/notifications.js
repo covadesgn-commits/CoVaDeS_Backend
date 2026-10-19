@@ -1,8 +1,9 @@
 const Notification = require('../models/Notification.model');
 const { sendNotification } = require('./sms');
+const pushNotificationService = require('./pushNotification.service');
 
 // Create notification
-exports.createNotification = async (userId, type, title, message, relatedEntity = null, priority = 'medium', actionUrl = null) => {
+exports.createNotification = async (userId, type, title, message, relatedEntity = null, priority = 'medium', actionUrl = null, metadata = null) => {
   try {
     const notification = await Notification.create({
       user: userId,
@@ -11,11 +12,26 @@ exports.createNotification = async (userId, type, title, message, relatedEntity 
       message,
       relatedEntity,
       priority,
-      actionUrl
+      actionUrl,
+      metadata,
+      pushStatus: 'pending'
     });
 
-    // Optionally send SMS notification
-    // You can add logic here to send SMS for urgent notifications
+    // Envoi de la notification push en arrière-plan (sans bloquer ni crasher)
+    pushNotificationService.sendPushToUser(userId, {
+      title,
+      body: message,
+      data: {
+        type,
+        actionUrl: actionUrl || '',
+        entityType: relatedEntity?.type || '',
+        entityId: relatedEntity?.id ? relatedEntity.id.toString() : '',
+        ...(metadata || {})
+      },
+      notificationId: notification._id
+    }).catch(pushErr => {
+      console.warn('⚠️ [notifications.js] Erreur non-bloquante lors du push :', pushErr.message);
+    });
 
     return notification;
   } catch (error) {
@@ -66,18 +82,13 @@ exports.getUserNotifications = async (userId, limit = 20, unreadOnly = false) =>
 };
 
 // Send notification to multiple users
-exports.broadcastNotification = async (userIds, type, title, message, relatedEntity = null) => {
+exports.broadcastNotification = async (userIds, type, title, message, relatedEntity = null, actionUrl = null, metadata = null) => {
   try {
-    const notifications = userIds.map(userId => ({
-      user: userId,
-      type,
-      title,
-      message,
-      relatedEntity,
-      priority: 'medium'
-    }));
+    if (!userIds || userIds.length === 0) return true;
 
-    await Notification.insertMany(notifications);
+    for (const userId of userIds) {
+      await exports.createNotification(userId, type, title, message, relatedEntity, 'medium', actionUrl, metadata);
+    }
     return true;
   } catch (error) {
     console.error('Error broadcasting notification:', error);

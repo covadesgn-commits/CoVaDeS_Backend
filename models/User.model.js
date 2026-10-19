@@ -53,6 +53,42 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Validation & Approval fields (for PME, ZTT, etc.)
+  validationStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'approved' // citoyens et admins sont approuvés par défaut; PME et ZTT sont initialisés à 'pending'
+  },
+  validationDate: Date,
+  validatedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  rejectionReason: String,
+  assignedMairie: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  anomaly: {
+    type: String,
+    default: null
+  },
+  // Push Notification FCM tokens
+  fcmTokens: [{
+    token: {
+      type: String,
+      required: true
+    },
+    deviceType: {
+      type: String,
+      enum: ['android', 'ios', 'web'],
+      default: 'android'
+    },
+    lastUpdated: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   // PME specific fields
   pmeInfo: {
     zone: {
@@ -64,13 +100,27 @@ const userSchema = new mongoose.Schema({
       ref: 'User'
     }],
     licenseNumber: String,
-    businessName: String
+    businessName: String,
+    ifu: String,
+    rccm: String,
+    validationStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    },
+    rejectionReason: String
   },
   // ZTT specific fields
   zttInfo: {
     centerName: String,
     capacity: Number,
-    address: String
+    address: String,
+    validationStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    },
+    rejectionReason: String
   },
   // Factory specific fields
   factoryInfo: {

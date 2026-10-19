@@ -73,3 +73,104 @@ exports.getReportsByZone = async (req, res, next) => {
   }
 };
 
+// @desc    Get PMEs in the Mairie's commune
+// @route   GET /api/mairie/pmes
+// @access  Private (Mairie)
+exports.getPmes = async (req, res, next) => {
+  try {
+    const commune = req.user.mairieInfo?.commune || req.user.location?.commune || req.query.commune;
+    const pmes = await mairieService.getPmesInCommune(commune, req.query.status);
+    res.status(200).json({
+      success: true,
+      count: pmes.length,
+      data: pmes
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Validate or reject a PME
+// @route   PUT /api/mairie/pmes/:id/validate
+// @access  Private (Mairie)
+exports.validatePme = async (req, res, next) => {
+  try {
+    const { approved, reason } = req.body;
+    const pme = await mairieService.validatePme(
+      req.params.id,
+      approved === true || approved === 'true',
+      reason,
+      req.user
+    );
+    res.status(200).json({
+      success: true,
+      message: approved ? 'PME validée avec succès' : 'PME refusée',
+      data: pme
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Assign a collection zone to a PME
+// @route   PUT /api/mairie/pmes/:id/zone
+// @access  Private (Mairie)
+exports.assignZoneToPme = async (req, res, next) => {
+  try {
+    const { zoneId } = req.body;
+    if (!zoneId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Identifiant de zone requis'
+      });
+    }
+    const result = await mairieService.assignZoneToPme(req.params.id, zoneId, req.user);
+    res.status(200).json({
+      success: true,
+      message: 'Zone assignée avec succès',
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get ZTT centers in the Mairie's commune
+// @route   GET /api/mairie/ztts
+// @access  Private (Mairie)
+exports.getZtts = async (req, res, next) => {
+  try {
+    const commune = req.user.mairieInfo?.commune || req.user.location?.commune || req.query.commune;
+    const ztts = await mairieService.getZttsInCommune(commune, req.query.status);
+    res.status(200).json({
+      success: true,
+      count: ztts.length,
+      data: ztts
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Validate or reject a ZTT center
+// @route   PUT /api/mairie/ztts/:id/validate
+// @access  Private (Mairie)
+exports.validateZtt = async (req, res, next) => {
+  try {
+    const { approved, reason } = req.body;
+    const ztt = await mairieService.validateZtt(
+      req.params.id,
+      approved === true || approved === 'true',
+      reason,
+      req.user
+    );
+    res.status(200).json({
+      success: true,
+      message: approved ? 'Centre ZTT validé avec succès' : 'Centre ZTT refusé',
+      data: ztt
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
