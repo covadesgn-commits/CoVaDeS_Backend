@@ -12,7 +12,7 @@ router.use(protect);
 router.post(
   '/',
   authorize('citizen'),
-  upload.array('photos', 5),
+  upload.any(),
   reportValidation,
   validate,
   reportController.createReport

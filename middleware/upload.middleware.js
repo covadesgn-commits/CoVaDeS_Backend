@@ -14,11 +14,11 @@ const storage = multer.diskStorage({
 
 // File filter
 const fileFilter = (req, file, cb) => {
-  // Accept images only
-  if (file.mimetype.startsWith('image/')) {
+  // Accept images and audio
+  if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('audio/') || file.mimetype.includes('octet-stream')) {
     cb(null, true);
   } else {
-    cb(new Error('Only image files are allowed'), false);
+    cb(new Error('Format de fichier non supporté. Seules les images et fichiers audio sont acceptés.'), false);
   }
 };
 

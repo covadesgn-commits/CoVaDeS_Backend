@@ -33,12 +33,16 @@ exports.register = async (userData) => {
     throw new Error('Un utilisateur avec ce numéro de téléphone existe déjà');
   }
 
-  const isStructureNeedingValidation = role === 'pme' || role === 'ztt';
+  let cleanRole = (role || 'citizen').toLowerCase().trim();
+  if (cleanRole === 'usine') cleanRole = 'factory';
+  if (cleanRole === 'citoyen') cleanRole = 'citizen';
+
+  const isStructureNeedingValidation = cleanRole === 'pme' || cleanRole === 'ztt';
   const validationStatus = isStructureNeedingValidation ? 'pending' : 'approved';
   const isActive = !isStructureNeedingValidation; // Les PME et ZTT restent inactives en attente de validation
 
-  // Infos PME & ZTT
-  const finalPmeInfo = role === 'pme' ? {
+  // Infos PME & ZTT & Factory
+  const finalPmeInfo = cleanRole === 'pme' ? {
     businessName: businessName || pmeInfo.businessName || name,
     ifu: ifu || pmeInfo.ifu || '',
     rccm: rccm || pmeInfo.rccm || '',
@@ -47,11 +51,20 @@ exports.register = async (userData) => {
     collectors: []
   } : undefined;
 
-  const finalZttInfo = role === 'ztt' ? {
+  const finalZttInfo = cleanRole === 'ztt' ? {
     centerName: centerName || zttInfo.centerName || name,
     capacity: zttInfo.capacity || 0,
     address: location?.address || zttInfo.address || '',
     validationStatus: 'pending'
+  } : undefined;
+
+  const finalFactoryInfo = cleanRole === 'factory' ? {
+    factoryName: factoryName || factoryInfo.factoryName || name,
+    industryType: factoryInfo.industryType || 'Recyclage et transformation',
+    materialsAccepted: (factoryInfo.materialsAccepted && factoryInfo.materialsAccepted.length > 0)
+      ? factoryInfo.materialsAccepted
+      : ['plastique', 'métal', 'papier', 'verre'],
+    address: location?.address || factoryInfo.address || ''
   } : undefined;
 
   // Generate OTP
@@ -63,15 +76,15 @@ exports.register = async (userData) => {
     name,
     phone,
     email: email ? email.trim().toLowerCase() : undefined,
-    role,
+    role: cleanRole,
     password: password || undefined,
     location,
     validationStatus,
     isActive,
     pmeInfo: finalPmeInfo,
     zttInfo: finalZttInfo,
-    factoryInfo: role === 'factory' ? factoryInfo : undefined,
-    mairieInfo: role === 'mairie' ? mairieInfo : undefined,
+    factoryInfo: finalFactoryInfo,
+    mairieInfo: cleanRole === 'mairie' ? mairieInfo : undefined,
     otp: {
       code: otp,
       expiresAt: otpExpiry

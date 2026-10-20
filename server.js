@@ -27,6 +27,7 @@ const marketplaceRoutes = require('./routes/marketplace.routes');
 const mairieRoutes = require('./routes/mairie.routes');
 const adminRoutes = require('./routes/admin.routes');
 const paymentRoutes = require('./routes/payment.routes');
+const abonnementRoutes = require('./routes/abonnement.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
@@ -87,6 +88,7 @@ app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/abonnements', abonnementRoutes);
 
 // Root
 app.get('/', (req, res) => {

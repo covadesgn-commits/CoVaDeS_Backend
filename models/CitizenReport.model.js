@@ -56,9 +56,26 @@ const reportSchema = new mongoose.Schema({
     enum: reportStatusEnum,
     default: 'reçu'
   },
+  assignedMairie: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
   assignedPME: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
+    default: null
+  },
+  isUnassignedPME: {
+    type: Boolean,
+    default: false
+  },
+  isAmbiguousLocation: {
+    type: Boolean,
+    default: false
+  },
+  audioUrl: {
+    type: String,
     default: null
   },
   assignedCollector: {
@@ -121,6 +138,8 @@ reportSchema.index({ 'location.coordinates': '2dsphere' });
 reportSchema.index({ status: 1 });
 reportSchema.index({ citizen: 1 });
 reportSchema.index({ assignedPME: 1 });
+reportSchema.index({ assignedMairie: 1 });
+reportSchema.index({ 'location.commune': 1 });
 
 module.exports = mongoose.model('CitizenReport', reportSchema);
 

@@ -3,9 +3,46 @@ const router = express.Router();
 const { protect, authorize } = require('../middleware/auth.middleware');
 const User = require('../models/User.model');
 
-// All routes are protected and require PME role
-router.use(protect);
+const Abonnement = require('../models/Abonnement.model');
+const Prestation = require('../models/Prestation.model');
+const abonnementController = require('../controllers/abonnement.controller');
+
+// @desc    Obtenir les détails publics d'une PME (accessible à tout utilisateur authentifié)
+// @route   GET /api/pme/:id
+router.get('/:id', protect, async (req, res, next) => {
+  try {
+    const pme = await User.findOne({ _id: req.params.id, role: 'pme' })
+      .select('name phone email location pmeInfo isActive validationStatus')
+      .populate('pmeInfo.zone');
+    if (!pme) {
+      return res.status(404).json({ success: false, message: 'PME non trouvée' });
+    }
+    res.status(200).json({
+      success: true,
+      data: {
+        id: pme._id,
+        _id: pme._id,
+        name: pme.pmeInfo?.businessName || pme.name,
+        businessName: pme.pmeInfo?.businessName || pme.name,
+        phone: pme.phone,
+        email: pme.email || '',
+        location: pme.location,
+        pmeInfo: pme.pmeInfo,
+        monthlyPrice: 30000
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Toutes les autres routes requièrent le rôle PME
 router.use(authorize('pme'));
+
+// @desc    Prestations reçues par la PME
+// @route   GET /api/pme/prestations
+router.get('/prestations', abonnementController.getPmePrestations);
+router.put('/prestations/:id/status', abonnementController.updatePrestationStatus);
 
 // @desc    Get PME dashboard data
 // @route   GET /api/pme/dashboard
@@ -26,6 +63,13 @@ router.get('/dashboard', async (req, res, next) => {
       assignedPME: req.user.id, 
       status: { $in: ['collectée', 'livrée_ztt'] } 
     });
+    const totalSubscribers = await Abonnement.countDocuments({
+      pme: req.user.id,
+      status: 'active'
+    });
+    const totalPrestations = await Prestation.countDocuments({
+      pme: req.user.id
+    });
 
     const pme = await User.findById(req.user.id)
       .populate('pmeInfo.zone')
@@ -38,7 +82,9 @@ router.get('/dashboard', async (req, res, next) => {
           totalReports,
           pendingReports,
           inProgressReports,
-          completedReports
+          completedReports,
+          totalSubscribers,
+          totalPrestations
         },
         pme
       }

@@ -20,10 +20,28 @@ exports.getMapData = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getStatistics = async (req, res, next) => {
   try {
-    const stats = await mairieService.getStatistics(req.query.commune);
+    const commune = req.query.commune || req.user.location?.commune || req.user.mairieInfo?.commune;
+    const stats = await mairieService.getStatistics(commune);
     res.status(200).json({
       success: true,
       data: stats
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get recent reports for Mairie
+// @route   GET /api/mairie/reports
+// @access  Private (Mairie)
+exports.getReports = async (req, res, next) => {
+  try {
+    const commune = req.query.commune || req.user.location?.commune || req.user.mairieInfo?.commune;
+    const reports = await mairieService.getReportsInCommune(commune, req.user.id);
+    res.status(200).json({
+      success: true,
+      count: reports.length,
+      data: reports
     });
   } catch (error) {
     next(error);

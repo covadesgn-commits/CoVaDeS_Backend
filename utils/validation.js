@@ -16,7 +16,17 @@ exports.validate = (req, res, next) => {
 exports.registerValidation = [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('phone').trim().notEmpty().withMessage('Phone is required'),
-  body('role').isIn(['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin']).withMessage('Invalid role'),
+  body('role')
+    .trim()
+    .customSanitizer(val => {
+      if (typeof val !== 'string') return val;
+      const v = val.toLowerCase().trim();
+      if (v === 'usine') return 'factory';
+      if (v === 'citoyen') return 'citizen';
+      return v;
+    })
+    .isIn(['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin'])
+    .withMessage('Invalid role'),
   body('password').optional().isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
 ];
 
@@ -27,9 +37,50 @@ exports.loginValidation = [
 
 // Report validation rules
 exports.reportValidation = [
-  body('category').isIn(['plastique', 'papier', 'métal', 'verre', 'organique', 'électronique', 'textile', 'autre']).withMessage('Invalid category'),
-  body('location.coordinates').isArray({ min: 2, max: 2 }).withMessage('Coordinates must be [longitude, latitude]'),
-  body('location.coordinates.*').isFloat().withMessage('Coordinates must be numbers')
+  (req, res, next) => {
+    // Normalisation de la catégorie
+    if (req.body.category) {
+      req.body.category = req.body.category.toLowerCase().trim();
+    }
+
+    // Normalisation de l'objet location depuis formulaire plat ou imbriqué
+    if (!req.body.location || typeof req.body.location !== 'object') {
+      req.body.location = {};
+    }
+
+    let lng = null;
+    let lat = null;
+
+    if (Array.isArray(req.body.location.coordinates) && req.body.location.coordinates.length === 2) {
+      lng = parseFloat(req.body.location.coordinates[0]);
+      lat = parseFloat(req.body.location.coordinates[1]);
+    } else if (req.body['location.coordinates[0]'] !== undefined && req.body['location.coordinates[1]'] !== undefined) {
+      lng = parseFloat(req.body['location.coordinates[0]']);
+      lat = parseFloat(req.body['location.coordinates[1]']);
+    } else if (req.body.longitude !== undefined && req.body.latitude !== undefined) {
+      lng = parseFloat(req.body.longitude);
+      lat = parseFloat(req.body.latitude);
+    } else if (req.body.lng !== undefined && req.body.lat !== undefined) {
+      lng = parseFloat(req.body.lng);
+      lat = parseFloat(req.body.lat);
+    }
+
+    if (lng !== null && lat !== null && !isNaN(lng) && !isNaN(lat)) {
+      req.body.location.coordinates = [lng, lat];
+    } else {
+      // Coordonnées par défaut (Conakry) si non disponibles ou désactivées
+      req.body.location.coordinates = [-13.6785, 9.5370];
+      req.body.isAmbiguousLocation = true;
+    }
+
+    req.body.location.type = 'Point';
+    req.body.location.address = req.body.address || req.body.location.address || 'Localisation non renseignée';
+    req.body.location.commune = (req.body.commune || req.body.location.commune || '').trim();
+    req.body.location.quartier = (req.body.quartier || req.body.location.quartier || '').trim();
+
+    next();
+  },
+  body('category').isIn(['plastique', 'papier', 'métal', 'verre', 'organique', 'électronique', 'textile', 'autre']).withMessage('Catégorie de déchet invalide')
 ];
 
 // Product validation rules

@@ -57,10 +57,17 @@ exports.getStatistics = async (commune = null) => {
     { $group: { _id: '$category', count: { $sum: 1 } } }
   ]);
 
+  const pendingReports = await CitizenReport.countDocuments({
+    ...reportQuery,
+    status: 'reçu'
+  });
+
   const totalCollected = await CitizenReport.countDocuments({
     ...reportQuery,
     status: { $in: ['collectée', 'livrée_ztt', 'tri_effectué', 'disponible_matière', 'récupéré_usine'] }
   });
+
+  const resolvedReports = totalCollected;
 
   const totalZTTEntries = await ZTTEntry.countDocuments();
   const totalMaterialsAvailable = await MaterialAvailable.countDocuments({ status: 'disponible' });
@@ -74,9 +81,11 @@ exports.getStatistics = async (commune = null) => {
 
   return {
     totalReports,
+    pendingReports,
+    resolvedReports,
+    totalCollected,
     reportsByStatus,
     reportsByCategory,
-    totalCollected,
     totalZTTEntries,
     totalMaterialsAvailable,
     zones: {
@@ -85,6 +94,33 @@ exports.getStatistics = async (commune = null) => {
       uncovered: uncoveredZones
     }
   };
+};
+
+// Récupérer tous les signalements de la commune de la mairie
+exports.getReportsInCommune = async (commune = null, mairieId = null) => {
+  const query = {};
+  if (mairieId && !commune) {
+    query.assignedMairie = mairieId;
+  } else if (commune) {
+    const communeRegex = new RegExp(`^${escapeRegex(commune.trim())}$`, 'i');
+    if (mairieId) {
+      query.$or = [
+        { assignedMairie: mairieId },
+        { 'location.commune': communeRegex }
+      ];
+    } else {
+      query['location.commune'] = communeRegex;
+    }
+  }
+
+  const reports = await CitizenReport.find(query)
+    .populate('citizen', 'name phone location')
+    .populate('assignedPME', 'name phone location pmeInfo')
+    .populate('assignedCollector', 'name phone')
+    .populate('assignedZone', 'name commune')
+    .sort({ createdAt: -1 });
+
+  return reports;
 };
 
 // Get uncovered zones
