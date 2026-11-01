@@ -4,9 +4,12 @@ const { body, validationResult } = require('express-validator');
 exports.validate = (req, res, next) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    const errorList = errors.array();
+    const firstMsg = errorList[0]?.msg || 'Données saisies invalides';
     return res.status(400).json({
       success: false,
-      errors: errors.array()
+      message: firstMsg,
+      errors: errorList
     });
   }
   next();
@@ -31,8 +34,17 @@ exports.registerValidation = [
 ];
 
 exports.loginValidation = [
-  body('phone').trim().notEmpty().withMessage('Phone is required'),
-  body('password').optional().notEmpty().withMessage('Password is required for password login')
+  body().custom((value, { req }) => {
+    const phone = req.body.phone ? String(req.body.phone).trim() : '';
+    const email = req.body.email ? String(req.body.email).trim() : '';
+    const identifier = req.body.identifier ? String(req.body.identifier).trim() : '';
+
+    if (!phone && !email && !identifier) {
+      throw new Error('Un numéro de téléphone ou une adresse email est requis');
+    }
+    return true;
+  }),
+  body('password').notEmpty().withMessage('Le mot de passe est requis')
 ];
 
 // Report validation rules

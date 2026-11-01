@@ -254,9 +254,28 @@ exports.login = async (identifier, password) => {
 
   const cleanId = String(identifier).trim();
   const isEmail = cleanId.includes('@');
-  const query = isEmail
-    ? { email: cleanId.toLowerCase() }
-    : { $or: [{ phone: cleanId }, { phone: cleanId.replace(/\s+/g, '') }] };
+  let query;
+
+  if (isEmail) {
+    query = { email: cleanId.toLowerCase() };
+  } else {
+    const digitsOnly = cleanId.replace(/\D/g, '');
+    const nationalNumber = digitsOnly.startsWith('224') && digitsOnly.length > 3
+      ? digitsOnly.slice(3)
+      : digitsOnly;
+
+    query = {
+      $or: [
+        { phone: cleanId },
+        { phone: cleanId.replace(/\s+/g, '') },
+        { phone: digitsOnly },
+        { phone: nationalNumber },
+        { phone: `+224${nationalNumber}` },
+        { phone: `00224${nationalNumber}` },
+        { phone: `224${nationalNumber}` }
+      ]
+    };
+  }
 
   const user = await User.findOne(query).select('+password');
 
@@ -276,13 +295,22 @@ exports.login = async (identifier, password) => {
 
   if (!user.isActive) {
     if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'pending') {
-      throw new Error('Votre compte est en attente de validation par la Mairie de votre localité.');
+      const err = new Error('Votre compte est en attente de validation par la Mairie de votre localité.');
+      err.statusCode = 403;
+      err.code = 'PME_PENDING_VALIDATION';
+      throw err;
     }
     if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'rejected') {
       const reason = user.rejectionReason ? ` Motif : ${user.rejectionReason}` : '';
-      throw new Error(`Votre demande d'inscription a été rejetée par la Mairie.${reason}`);
+      const err = new Error(`Votre demande d'inscription a été rejetée par la Mairie.${reason}`);
+      err.statusCode = 403;
+      err.code = 'PME_REJECTED';
+      throw err;
     }
-    throw new Error('Votre compte est désactivé. Veuillez contacter le support.');
+    const err = new Error('Votre compte est désactivé. Veuillez contacter le support.');
+    err.statusCode = 401;
+    err.code = 'ACCOUNT_DEACTIVATED';
+    throw err;
   }
 
   // Update last login
@@ -327,11 +355,17 @@ exports.updateProfile = async (userId, updateData) => {
     }
   });
 
+  // Support des champs PME
+  if (updateData.businessName) updates['pmeInfo.businessName'] = updateData.businessName.trim();
+  if (updateData.ifu) updates['pmeInfo.ifu'] = updateData.ifu.trim();
+  if (updateData.rccm) updates['pmeInfo.rccm'] = updateData.rccm.trim();
+  if (updateData.licenseNumber) updates['pmeInfo.licenseNumber'] = updateData.licenseNumber.trim();
+
   const user = await User.findByIdAndUpdate(
     userId,
     { $set: updates },
     { new: true, runValidators: true }
-  );
+  ).populate('pmeInfo.zone').populate('pmeInfo.collectors');
 
   if (!user) {
     throw new Error('User not found');

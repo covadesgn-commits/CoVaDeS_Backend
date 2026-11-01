@@ -295,6 +295,12 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
     throw new Error('Non autorisé : ce signalement n\'est pas assigné à votre PME');
   }
 
+  // Si le signalement était non assigné et que la PME l'accepte ou le prend en charge
+  if (!report.assignedPME) {
+    report.assignedPME = pmeId;
+    report.isUnassignedPME = false;
+  }
+
   const validStatuses = ['reçu', 'acceptée', 'en_route', 'collectée', 'livrée_ztt', 'rejetée'];
   if (!validStatuses.includes(status)) {
     throw new Error('Statut invalide');
@@ -361,9 +367,24 @@ exports.assignCollector = async (reportId, pmeId, collectorId) => {
   return report;
 };
 
-// Obtenir les signalements assignés à une PME
+// Obtenir les signalements assignés à une PME (et ceux de sa zone / commune)
 exports.getPMEReports = async (pmeId, filters = {}) => {
-  const query = { assignedPME: pmeId };
+  const pme = await User.findById(pmeId);
+  const orConditions = [{ assignedPME: pmeId }];
+
+  if (pme?.pmeInfo?.zone) {
+    orConditions.push({ assignedZone: pme.pmeInfo.zone });
+  }
+
+  if (pme?.location?.commune) {
+    const escapedCommune = escapeRegex(pme.location.commune.trim());
+    orConditions.push({
+      assignedPME: null,
+      'location.commune': new RegExp(`^${escapedCommune}$`, 'i')
+    });
+  }
+
+  const query = { $or: orConditions };
   
   if (filters.status) {
     query.status = filters.status;
