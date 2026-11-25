@@ -1,8 +1,10 @@
+const mongoose = require('mongoose');
 const User = require('../models/User.model');
 const CitizenReport = require('../models/CitizenReport.model');
 const Abonnement = require('../models/Abonnement.model');
 const Prestation = require('../models/Prestation.model');
 const Zone = require('../models/Zone.model');
+const { buildPhoneQuery } = require('../utils/phone');
 
 function escapeRegex(text) {
   if (!text) return '';
@@ -85,10 +87,18 @@ exports.getStats = async (pmeId) => {
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  // 1. Abonnements actifs
+  if (typeof Abonnement.updateMany === 'function') {
+    await Abonnement.updateMany(
+      { pme: pmeId, status: 'active', endDate: { $lt: now } },
+      { $set: { status: 'expired' } }
+    );
+  }
+
+  // 1. Abonnements actifs non expirés
   const activeAbonnements = await Abonnement.find({
     pme: pmeId,
-    status: 'active'
+    status: 'active',
+    endDate: { $gte: now }
   });
 
   const activeClients = activeAbonnements.length;
@@ -106,11 +116,10 @@ exports.getStats = async (pmeId) => {
   });
 
   // 4. Revenus
-  // Somme totale de tous les abonnements passés et présents
   const allAbonnements = await Abonnement.find({ pme: pmeId });
   const totalRevenue = allAbonnements.reduce((sum, sub) => sum + (sub.amount || 0), 0);
 
-  // Revenu mensuel : somme des abonnements actifs ce mois-ci
+  // Revenu mensuel : abonnements créés/démarrés ce mois-ci (ou actifs ce mois)
   const monthlyRevenue = activeAbonnements.reduce((sum, sub) => sum + (sub.amount || 30000), 0);
 
   // Revenu journalier : abonnements souscrits aujourd'hui
@@ -120,11 +129,11 @@ exports.getStats = async (pmeId) => {
   // 5. Total des collectes réalisées
   const totalCollections = await CitizenReport.countDocuments({
     assignedPME: pmeId,
-    status: { $in: ['collectée', 'livrée_ztt'] }
+    status: { $in: ['collectée', 'livrée_ztt', 'tri_effectué', 'disponible_matière', 'récupéré_usine'] }
   });
 
-  // Solde disponible (pour une PME, le cumul des revenus perçus)
-  const totalBalance = monthlyRevenue;
+  // Solde cumulé des revenus perçus
+  const totalBalance = totalRevenue;
 
   return {
     activeClients,
@@ -241,4 +250,71 @@ exports.updatePmeProfile = async (pmeId, updateData) => {
     .populate('pmeInfo.zone')
     .populate('pmeInfo.collectors')
     .populate('assignedMairie', 'name phone location');
+};
+
+/**
+ * Ajoute ou crée un collecteur et l'associe à l'équipe de la PME.
+ * Accepte soit { collectorId }, soit { name, phone, email }.
+ */
+exports.addCollector = async (pmeId, payload = {}) => {
+  const pme = await User.findById(pmeId);
+  if (!pme || pme.role !== 'pme') {
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  let collector = null;
+  const { collectorId, name, phone, email } = payload;
+
+  if (collectorId) {
+    if (!mongoose.Types.ObjectId.isValid(collectorId)) {
+      const err = new Error('Identifiant de collecteur invalide');
+      err.statusCode = 400;
+      throw err;
+    }
+    collector = await User.findById(collectorId);
+    if (!collector) {
+      const err = new Error('Collecteur introuvable');
+      err.statusCode = 404;
+      throw err;
+    }
+  } else if (name && phone) {
+    const cleanPhone = String(phone).trim();
+    const existing = await User.findOne(buildPhoneQuery(cleanPhone));
+    if (existing) {
+      if (!['collector', 'citizen'].includes(existing.role)) {
+        const err = new Error(`Ce numéro est déjà associé à un compte "${existing.role}"`);
+        err.statusCode = 400;
+        throw err;
+      }
+      collector = existing;
+    } else {
+      collector = await User.create({
+        name: String(name).trim(),
+        phone: cleanPhone,
+        email: email ? String(email).trim().toLowerCase() : undefined,
+        role: 'collector',
+        isActive: true,
+        validationStatus: 'approved',
+        location: pme.location
+      });
+    }
+  } else {
+    const err = new Error('collectorId ou (name et phone) requis');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!pme.pmeInfo) pme.pmeInfo = { collectors: [] };
+  if (!Array.isArray(pme.pmeInfo.collectors)) pme.pmeInfo.collectors = [];
+
+  if (!pme.pmeInfo.collectors.some(c => c.toString() === collector._id.toString())) {
+    pme.pmeInfo.collectors.push(collector._id);
+    await pme.save();
+  }
+
+  const updated = await User.findById(pmeId)
+    .populate('pmeInfo.collectors', 'name phone email role');
+  return updated.pmeInfo.collectors;
 };

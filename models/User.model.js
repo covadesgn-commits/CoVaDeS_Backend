@@ -22,7 +22,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin'],
+    enum: ['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin', 'collector'],
     required: [true, 'Please provide a role']
   },
   password: {
@@ -151,7 +151,7 @@ const userSchema = new mongoose.Schema({
 userSchema.index({ 'location.coordinates': '2dsphere' });
 
 // Hash password before saving
-userSchema.pre('save', async function(next) {
+userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {
     return next();
   }
@@ -161,8 +161,14 @@ userSchema.pre('save', async function(next) {
 });
 
 // Generate JWT token
-userSchema.methods.generateToken = function() {
-  const secret = process.env.JWT_SECRET || 'covades_jwt_secret_dev_key_2026';
+userSchema.methods.generateToken = function () {
+  let secret = process.env.JWT_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('JWT_SECRET must be defined in production');
+    }
+    secret = 'covades_jwt_secret_dev_key_2026';
+  }
   return jwt.sign(
     { id: this._id, role: this.role },
     secret,
@@ -171,7 +177,7 @@ userSchema.methods.generateToken = function() {
 };
 
 // Compare password
-userSchema.methods.comparePassword = async function(enteredPassword) {
+userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 

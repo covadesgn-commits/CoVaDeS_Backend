@@ -57,10 +57,12 @@ exports.markRecovered = async (req, res, next) => {
 // @access  Private (Factory)
 exports.createProduct = async (req, res, next) => {
   try {
+    const baseUrl = process.env.PUBLIC_BACKEND_URL || (req.get('host') ? `${req.protocol}://${req.get('host')}` : '');
     const product = await factoryService.createProduct(
       req.user.id,
       req.body,
-      req.files
+      req.files,
+      baseUrl
     );
     res.status(201).json({
       success: true,

@@ -8,6 +8,7 @@ router.use(protect);
 router.use(authorize('mairie', 'admin'));
 
 router.get('/map', mairieController.getMapData);
+router.get('/map-markers', mairieController.getMapMarkers);
 router.get('/stats', mairieController.getStatistics);
 router.get('/reports', mairieController.getReports);
 router.get('/uncovered-zones', mairieController.getUncoveredZones);

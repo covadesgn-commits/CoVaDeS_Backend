@@ -5,8 +5,9 @@ const reportService = require('../services/report.service');
 // @access  Private (Citizen)
 exports.createReport = async (req, res, next) => {
   try {
+    const baseUrl = process.env.PUBLIC_BACKEND_URL || (req.get('host') ? `${req.protocol}://${req.get('host')}` : '');
     const report = await reportService.createReport(
-      { ...req.body, citizen: req.user.id },
+      { ...req.body, citizen: req.user.id, baseUrl },
       req.files
     );
     res.status(201).json({

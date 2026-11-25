@@ -1,12 +1,27 @@
 const Abonnement = require('../models/Abonnement.model');
+const Payment = require('../models/Payment.model');
 const Prestation = require('../models/Prestation.model');
 const User = require('../models/User.model');
 const { createNotification } = require('../utils/notifications');
+const { isSimulationEnabled } = require('../utils/payment');
 
 function escapeRegex(text) {
   if (!text) return '';
   return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
 }
+
+/**
+ * Passe automatiquement à "expired" les abonnements actifs dont la date de fin est dépassée.
+ */
+async function expireOverdueAbonnements(filter = {}) {
+  if (typeof Abonnement.updateMany !== 'function') return;
+  await Abonnement.updateMany(
+    { ...filter, status: 'active', endDate: { $lt: new Date() } },
+    { $set: { status: 'expired' } }
+  );
+}
+
+exports.expireOverdueAbonnements = expireOverdueAbonnements;
 
 /**
  * Recherche des PME disponibles et actives pour une commune donnée
@@ -53,6 +68,7 @@ exports.getAvailablePMEs = async ({ commune, quartier }) => {
  * Récupère l'abonnement actif d'un citoyen
  */
 exports.getActiveAbonnement = async (citizenId) => {
+  await expireOverdueAbonnements({ citizen: citizenId });
   const activeSub = await Abonnement.findOne({
     citizen: citizenId,
     status: 'active',
@@ -65,17 +81,37 @@ exports.getActiveAbonnement = async (citizenId) => {
 };
 
 /**
- * Enregistre et active un abonnement avec simulation de paiement
+ * Enregistre et active un abonnement avec création du paiement associé (GNF)
  */
-exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMethod = 'orange_money' }) => {
+exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMethod = 'orange_money', currency = 'GNF' }) => {
+  await expireOverdueAbonnements({ citizen: citizenId });
+
   const citizen = await User.findById(citizenId);
   if (!citizen) {
     throw new Error('Citoyen introuvable');
   }
 
   const pme = await User.findById(pmeId);
-  if (!pme || pme.role !== 'pme') {
+  if (!pme || pme.role !== 'pme' || pme.isActive === false) {
     throw new Error('PME introuvable ou non valide');
+  }
+
+  const finalAmount = Number(amount) || 30000;
+  if (finalAmount <= 0) {
+    const err = new Error('Le montant doit être strictement positif');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // En production hors mode simulation, exiger une passerelle configurée (sauf espèces)
+  const hasOnlinePsp = Boolean(
+    (paymentMethod === 'orange_money' && process.env.ORANGE_MONEY_API_URL && process.env.ORANGE_MONEY_MERCHANT_KEY) ||
+    ((paymentMethod === 'mtn_momo' || paymentMethod === 'momo') && process.env.MTN_MOMO_API_URL && process.env.MTN_MOMO_SUBSCRIPTION_KEY)
+  );
+  if (paymentMethod !== 'cash' && !isSimulationEnabled() && !hasOnlinePsp) {
+    const err = new Error('Passerelle de paiement mobile non configurée en production');
+    err.statusCode = 503;
+    throw err;
   }
 
   // Vérifier si un abonnement est déjà actif
@@ -86,23 +122,48 @@ exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMetho
   });
 
   if (existingActive) {
-    throw new Error('ALREADY_SUBSCRIBED: Vous possédez déjà un abonnement actif.');
+    throw new Error('ALREADY_SUBSCRIBED: Vous posséddez déjà un abonnement actif.');
   }
 
   const transactionId = `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const reference = `SUB-${pme.name.substring(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`;
+  const now = new Date();
 
   const abonnement = await Abonnement.create({
     citizen: citizenId,
     pme: pmeId,
-    amount: Number(amount) || 30000,
+    amount: finalAmount,
+    currency: currency || 'GNF',
     status: 'active',
-    startDate: new Date(),
-    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 jours
+    startDate: now,
+    endDate: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000), // 30 jours
     transactionId,
     reference,
     paymentMethod
   });
+
+  // Tracer la transaction dans la collection Payment
+  let paymentRecord = null;
+  if (typeof Payment.create === 'function') {
+    paymentRecord = await Payment.create({
+      user: citizenId,
+      type: paymentMethod === 'momo' ? 'mtn_momo' : paymentMethod,
+      amount: finalAmount,
+      currency: currency || 'GNF',
+      status: 'completed',
+      purpose: 'subscription',
+      relatedEntity: { type: 'subscription', id: abonnement._id },
+      providerTransactionId: transactionId,
+      phoneNumber: citizen.phone,
+      transactionDate: now,
+      completedDate: now,
+      metadata: { pmeId: pmeId.toString(), reference, simulated: isSimulationEnabled() }
+    });
+    if (paymentRecord && typeof abonnement.save === 'function') {
+      abonnement.payment = paymentRecord._id;
+      await abonnement.save();
+    }
+  }
 
   // Notification citoyen
   await createNotification(
@@ -128,10 +189,11 @@ exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMetho
 
   return {
     abonnementId: abonnement._id,
-    paiementId: abonnement._id,
+    paiementId: paymentRecord ? paymentRecord._id : abonnement._id,
     reference,
     transactionId,
     montant: abonnement.amount,
+    devise: abonnement.currency || 'GNF',
     statut: abonnement.status,
     pmeOrangeMoney: pme.phone,
     startDate: abonnement.startDate,
@@ -143,6 +205,7 @@ exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMetho
  * Récupère l'historique des abonnements d'un citoyen
  */
 exports.getMySubscriptions = async (citizenId) => {
+  await expireOverdueAbonnements({ citizen: citizenId });
   return await Abonnement.find({ citizen: citizenId })
     .populate('pme', 'name phone email location pmeInfo')
     .sort({ createdAt: -1 });
@@ -152,6 +215,7 @@ exports.getMySubscriptions = async (citizenId) => {
  * Résilier l'abonnement actif d'un citoyen
  */
 exports.cancelActiveAbonnement = async (citizenId) => {
+  await expireOverdueAbonnements({ citizen: citizenId });
   const activeSub = await Abonnement.findOne({
     citizen: citizenId,
     status: 'active',

@@ -9,7 +9,18 @@ const zttEntrySchema = new mongoose.Schema({
   report: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'CitizenReport',
-    required: true
+    required: false,
+    default: null
+  },
+  targetFactory: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  locationName: {
+    type: String,
+    trim: true,
+    default: ''
   },
   receivedDate: {
     type: Date,

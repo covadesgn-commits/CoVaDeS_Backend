@@ -1,6 +1,18 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User.model');
 
+const DEV_FALLBACK_SECRET = 'covades_jwt_secret_dev_key_2026';
+
+function getJwtSecret() {
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be defined in production');
+  }
+  return DEV_FALLBACK_SECRET;
+}
+
 // Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
   let token;
@@ -18,7 +30,7 @@ exports.protect = async (req, res, next) => {
 
   try {
     // Verify token
-    const secret = process.env.JWT_SECRET || 'covades_jwt_secret_dev_key_2026';
+    const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret);
 
     // Get user from token
@@ -50,7 +62,15 @@ exports.protect = async (req, res, next) => {
 // Grant access to specific roles
 exports.authorize = (...roles) => {
   return (req, res, next) => {
-    if (!roles.includes(req.user.role)) {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: 'Not authorized to access this route'
+      });
+    }
+
+    const userRole = req.user.role === 'usine' ? 'factory' : req.user.role;
+    if (!roles.includes(userRole) && !roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: `User role '${req.user.role}' is not authorized to access this route`

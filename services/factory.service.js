@@ -1,8 +1,9 @@
 const MaterialAvailable = require('../models/MaterialAvailable.model');
 const FactoryProduct = require('../models/FactoryProduct.model');
 const CitizenReport = require('../models/CitizenReport.model');
+const ZTTEntry = require('../models/ZTTEntry.model');
 const { createNotification } = require('../utils/notifications');
-const cloudinary = require('../config/cloudinary');
+const { storeMediaFile } = require('../utils/mediaStorage');
 
 // Get available materials
 exports.getAvailableMaterials = async (filters = {}) => {
@@ -25,11 +26,15 @@ exports.requestPickup = async (materialId, factoryId) => {
   const material = await MaterialAvailable.findById(materialId);
 
   if (!material) {
-    throw new Error('Material not found');
+    const err = new Error('Material not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (material.status !== 'disponible') {
-    throw new Error('Material is not available');
+    const err = new Error('Material is not available');
+    err.statusCode = 400;
+    throw err;
   }
 
   material.status = 'réservé';
@@ -45,7 +50,7 @@ exports.requestPickup = async (materialId, factoryId) => {
     material.ztt,
     'pickup_request',
     'Demande de récupération',
-    `Une usine a demandé la récupération de matières`,
+    'Une usine a demandé la récupération de matières',
     { type: 'material', id: material._id },
     'high',
     `/ztt/materials/${material._id}`
@@ -59,11 +64,21 @@ exports.markRecovered = async (materialId, factoryId) => {
   const material = await MaterialAvailable.findById(materialId);
 
   if (!material) {
-    throw new Error('Material not found');
+    const err = new Error('Material not found');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (material.status !== 'réservé' || !material.reservedBy || !material.reservedBy.factory) {
+    const err = new Error('Cette matière doit d\'abord être réservée par votre usine');
+    err.statusCode = 400;
+    throw err;
   }
 
   if (material.reservedBy.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
+    const err = new Error('Not authorized');
+    err.statusCode = 403;
+    throw err;
   }
 
   material.status = 'récupéré';
@@ -73,18 +88,20 @@ exports.markRecovered = async (materialId, factoryId) => {
   };
   await material.save();
 
-  // Update related report
-  const zttEntry = await require('../models/ZTTEntry.model').findById(material.zttEntry);
-  if (zttEntry) {
-    const report = await CitizenReport.findById(zttEntry.report);
-    if (report) {
-      report.status = 'récupéré_usine';
-      report.factoryRecovery = {
-        factory: factoryId,
-        material: material._id,
-        recoveredDate: new Date()
-      };
-      await report.save();
+  // Update related report if linked to a report
+  if (material.zttEntry) {
+    const zttEntry = await ZTTEntry.findById(material.zttEntry);
+    if (zttEntry && zttEntry.report) {
+      const report = await CitizenReport.findById(zttEntry.report);
+      if (report) {
+        report.status = 'récupéré_usine';
+        report.factoryRecovery = {
+          factory: factoryId,
+          material: material._id,
+          recoveredDate: new Date()
+        };
+        await report.save();
+      }
     }
   }
 
@@ -92,36 +109,61 @@ exports.markRecovered = async (materialId, factoryId) => {
 };
 
 // Create product
-exports.createProduct = async (factoryId, productData, images) => {
-  const { name, description, price, stock, category, materials, currency } = productData;
+exports.createProduct = async (factoryId, productData, images, baseUrl = '') => {
+  const {
+    name,
+    description,
+    price,
+    stock,
+    unit,
+    category,
+    materials,
+    currency,
+    isOnPromo,
+    promoDiscount,
+    promoPrice,
+    recycledMaterialPercentage
+  } = productData;
 
-  // Upload images to Cloudinary
   const imageUrls = [];
   if (images && images.length > 0) {
     for (const image of images) {
-      try {
-        const result = await cloudinary.uploader.upload(image.path, {
-          folder: 'ecocollect/products',
-          resource_type: 'image'
-        });
-        imageUrls.push(result.secure_url);
-      } catch (error) {
-        console.error('Cloudinary upload error:', error);
-      }
+      const url = await storeMediaFile(image, {
+        folder: 'covades/products',
+        resourceType: 'image',
+        baseUrl
+      });
+      if (url) imageUrls.push(url);
     }
   }
+
+  const parsedPrice = Number(price) || 0;
+  const parsedPromo = isOnPromo === true || isOnPromo === 'true';
+  const parsedDiscount = Number(promoDiscount) || 0;
+  let parsedPromoPrice = Number(promoPrice) || 0;
+  if (parsedPromo && parsedPromoPrice <= 0 && parsedDiscount > 0) {
+    parsedPromoPrice = Math.max(0, Math.round(parsedPrice * (1 - parsedDiscount / 100)));
+  }
+
+  const parsedStock = parseInt(stock, 10) || 0;
 
   const product = await FactoryProduct.create({
     factory: factoryId,
     name,
     description,
     images: imageUrls,
-    price,
-    currency: currency || 'XOF',
-    stock,
-    category,
+    price: parsedPrice,
+    currency: currency || 'GNF',
+    stock: parsedStock,
+    unit: unit || 'unité',
+    category: category ? String(category).toLowerCase().trim() : 'autre',
     materials: materials || [],
-    isPublished: true // Automatically publish to marketplace
+    isOnPromo: parsedPromo,
+    promoDiscount: parsedPromo ? parsedDiscount : 0,
+    promoPrice: parsedPromo ? parsedPromoPrice : 0,
+    recycledMaterialPercentage: Number(recycledMaterialPercentage) || 0,
+    isAvailable: parsedStock > 0,
+    isPublished: true
   });
 
   return product;
@@ -150,14 +192,33 @@ exports.updateProduct = async (productId, factoryId, updateData) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    throw new Error('Product not found');
+    const err = new Error('Product not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
+    const err = new Error('Not authorized');
+    err.statusCode = 403;
+    throw err;
   }
 
-  const allowedUpdates = ['name', 'description', 'price', 'stock', 'category', 'materials', 'isAvailable', 'isPublished'];
+  const allowedUpdates = [
+    'name',
+    'description',
+    'price',
+    'currency',
+    'stock',
+    'unit',
+    'category',
+    'materials',
+    'isAvailable',
+    'isPublished',
+    'isOnPromo',
+    'promoDiscount',
+    'promoPrice',
+    'recycledMaterialPercentage'
+  ];
   const updates = {};
 
   Object.keys(updateData).forEach(key => {

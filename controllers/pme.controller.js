@@ -95,34 +95,16 @@ exports.getCollectors = async (req, res, next) => {
   }
 };
 
-// @desc    Add collector to PME
+// @desc    Add collector to PME (by existing collectorId or by { name, phone, email })
 // @route   POST /api/pme/collectors
 // @access  Private (PME)
 exports.addCollector = async (req, res, next) => {
   try {
-    const { collectorId } = req.body;
-    if (!collectorId) {
-      return res.status(400).json({ success: false, message: 'collectorId requis' });
-    }
-
-    const collector = await User.findById(collectorId);
-    if (!collector) {
-      return res.status(404).json({ success: false, message: 'Collecteur introuvable' });
-    }
-
-    const pme = await User.findById(req.user.id);
-    if (!pme.pmeInfo) pme.pmeInfo = { collectors: [] };
-    if (!pme.pmeInfo.collectors) pme.pmeInfo.collectors = [];
-
-    if (!pme.pmeInfo.collectors.some(c => c.toString() === collectorId.toString())) {
-      pme.pmeInfo.collectors.push(collectorId);
-      await pme.save();
-    }
-
-    const updated = await User.findById(req.user.id).populate('pmeInfo.collectors', 'name phone email role');
-    res.status(200).json({
+    const collectors = await pmeService.addCollector(req.user.id, req.body);
+    res.status(201).json({
       success: true,
-      data: updated.pmeInfo.collectors
+      message: 'Collecteur ajouté avec succès',
+      data: collectors
     });
   } catch (error) {
     next(error);

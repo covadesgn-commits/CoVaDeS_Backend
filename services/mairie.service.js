@@ -11,42 +11,97 @@ function escapeRegex(text) {
   return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
 }
 
-// Get map data (reports, zones, PMEs)
+function buildCommuneRegex(commune) {
+  if (!commune || !String(commune).trim()) return null;
+  return new RegExp(`^${escapeRegex(String(commune).trim())}$`, 'i');
+}
+
+// Get map data (reports, zones, PMEs, ZTTs) scoped by commune
 exports.getMapData = async (commune = null) => {
-  const query = {};
-  if (commune) {
-    query['location.commune'] = commune;
-  }
+  const communeRegex = buildCommuneRegex(commune);
+  const reportQuery = communeRegex ? { 'location.commune': communeRegex } : {};
+  const zoneQuery = { isActive: true, ...(communeRegex ? { commune: communeRegex } : {}) };
+  const actorBase = { isActive: true, ...(communeRegex ? { 'location.commune': communeRegex } : {}) };
 
-  const reports = await CitizenReport.find(query)
-    .populate('citizen', 'name phone')
-    .populate('assignedPME', 'name pmeInfo')
-    .select('location status category createdAt');
-
-  const zones = await Zone.find({ isActive: true })
-    .populate('assignedPME', 'name phone pmeInfo');
-
-  const pmes = await User.find({ 
-    role: 'pme', 
-    isActive: true 
-  }).select('name location pmeInfo');
+  const [reports, zones, pmes, ztts] = await Promise.all([
+    CitizenReport.find(reportQuery)
+      .populate('citizen', 'name phone')
+      .populate('assignedPME', 'name pmeInfo')
+      .select('location status category priority createdAt'),
+    Zone.find(zoneQuery)
+      .populate('assignedPME', 'name phone pmeInfo'),
+    User.find({ ...actorBase, role: 'pme' })
+      .select('name location pmeInfo isActive'),
+    User.find({ ...actorBase, role: 'ztt' })
+      .select('name location zttInfo isActive')
+  ]);
 
   return {
     reports,
     zones,
-    pmes
+    pmes,
+    ztts
   };
 };
 
-// Get statistics
-exports.getStatistics = async (commune = null) => {
-  const reportQuery = {};
-  if (commune) {
-    reportQuery['location.commune'] = commune;
+// Get normalized map markers matching Flutter MairieMapMarker schema
+exports.getMapMarkers = async (commune = null) => {
+  const { reports, pmes, ztts } = await exports.getMapData(commune);
+  const markers = [];
+
+  for (const r of reports || []) {
+    const coords = r.location?.coordinates || [0, 0];
+    markers.push({
+      marker_type: 'report',
+      id: r._id.toString(),
+      category: r.category,
+      priority: r.priority || 'moyenne',
+      status: r.status,
+      location_address: r.location?.address || r.location?.commune || '',
+      location_coordinates_lng: coords[0] ?? 0,
+      location_coordinates_lat: coords[1] ?? 0
+    });
   }
 
+  for (const p of pmes || []) {
+    const coords = p.location?.coordinates || [0, 0];
+    markers.push({
+      marker_type: 'pme',
+      id: p._id.toString(),
+      name: p.pmeInfo?.businessName || p.name,
+      pme_info: { businessname: p.pmeInfo?.businessName || p.name },
+      isactive: p.isActive !== false,
+      location_address: p.location?.address || p.location?.commune || '',
+      location_coordinates_lng: coords[0] ?? 0,
+      location_coordinates_lat: coords[1] ?? 0
+    });
+  }
+
+  for (const z of ztts || []) {
+    const coords = z.location?.coordinates || [0, 0];
+    markers.push({
+      marker_type: 'ztt',
+      id: z._id.toString(),
+      name: z.zttInfo?.centerName || z.name,
+      ztt_info: { centername: z.zttInfo?.centerName || z.name },
+      isactive: z.isActive !== false,
+      location_address: z.location?.address || z.location?.commune || '',
+      location_coordinates_lng: coords[0] ?? 0,
+      location_coordinates_lat: coords[1] ?? 0
+    });
+  }
+
+  return markers;
+};
+
+// Get statistics scoped by commune
+exports.getStatistics = async (commune = null) => {
+  const communeRegex = buildCommuneRegex(commune);
+  const reportQuery = communeRegex ? { 'location.commune': communeRegex } : {};
+  const zoneQuery = { isActive: true, ...(communeRegex ? { commune: communeRegex } : {}) };
+
   const totalReports = await CitizenReport.countDocuments(reportQuery);
-  
+
   const reportsByStatus = await CitizenReport.aggregate([
     { $match: reportQuery },
     { $group: { _id: '$status', count: { $sum: 1 } } }
@@ -69,13 +124,22 @@ exports.getStatistics = async (commune = null) => {
 
   const resolvedReports = totalCollected;
 
-  const totalZTTEntries = await ZTTEntry.countDocuments();
-  const totalMaterialsAvailable = await MaterialAvailable.countDocuments({ status: 'disponible' });
+  let zttQuery = {};
+  let matQuery = { status: 'disponible' };
+  if (communeRegex) {
+    const communeZtts = await User.find({ role: 'ztt', 'location.commune': communeRegex }).select('_id');
+    const zttIds = communeZtts.map(z => z._id);
+    zttQuery = { ztt: { $in: zttIds } };
+    matQuery = { status: 'disponible', ztt: { $in: zttIds } };
+  }
 
-  const zones = await Zone.countDocuments({ isActive: true });
-  const coveredZones = await Zone.countDocuments({ 
-    isActive: true, 
-    assignedPME: { $ne: null } 
+  const totalZTTEntries = await ZTTEntry.countDocuments(zttQuery);
+  const totalMaterialsAvailable = await MaterialAvailable.countDocuments(matQuery);
+
+  const zones = await Zone.countDocuments(zoneQuery);
+  const coveredZones = await Zone.countDocuments({
+    ...zoneQuery,
+    assignedPME: { $ne: null }
   });
   const uncoveredZones = zones - coveredZones;
 
@@ -123,12 +187,15 @@ exports.getReportsInCommune = async (commune = null, mairieId = null) => {
   return reports;
 };
 
-// Get uncovered zones
-exports.getUncoveredZones = async () => {
-  const uncoveredZones = await Zone.find({
+// Get uncovered zones (scoped by commune)
+exports.getUncoveredZones = async (commune = null) => {
+  const communeRegex = buildCommuneRegex(commune);
+  const query = {
     isActive: true,
-    assignedPME: null
-  }).populate('assignedPME');
+    assignedPME: null,
+    ...(communeRegex ? { commune: communeRegex } : {})
+  };
+  const uncoveredZones = await Zone.find(query).populate('assignedPME');
 
   return uncoveredZones;
 };
@@ -136,18 +203,20 @@ exports.getUncoveredZones = async () => {
 // Generate PDF report
 exports.generatePDFReport = async (commune = null, res) => {
   const stats = await exports.getStatistics(commune);
-  const mapData = await exports.getMapData(commune);
 
   const doc = new PDFDocument();
-  
+
   // Set response headers
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename=ecocollect-report-${Date.now()}.pdf`);
+  res.setHeader('Content-Disposition', `attachment; filename=covades-report-${Date.now()}.pdf`);
 
   doc.pipe(res);
 
   // Title
-  doc.fontSize(20).text('EcoCollect - Rapport Statistique', { align: 'center' });
+  doc.fontSize(20).text('CoVaDeS - Rapport Statistique', { align: 'center' });
+  if (commune) {
+    doc.fontSize(13).text(`Commune : ${commune}`, { align: 'center' });
+  }
   doc.moveDown();
 
   // Date
@@ -157,7 +226,7 @@ exports.generatePDFReport = async (commune = null, res) => {
   // Statistics
   doc.fontSize(16).text('Statistiques Générales', { underline: true });
   doc.moveDown();
-  
+
   doc.fontSize(12).text(`Total des rapports: ${stats.totalReports}`);
   doc.text(`Total collecté: ${stats.totalCollected}`);
   doc.text(`Zones couvertes: ${stats.zones.covered} / ${stats.zones.total}`);
@@ -182,8 +251,23 @@ exports.generatePDFReport = async (commune = null, res) => {
   doc.end();
 };
 
-// Get reports by zone
-exports.getReportsByZone = async (zoneId) => {
+// Get reports by zone (with territorial check for mairie)
+exports.getReportsByZone = async (zoneId, mairieUser = null) => {
+  if (mairieUser && mairieUser.role !== 'admin') {
+    const zone = await Zone.findById(zoneId);
+    if (!zone) {
+      const err = new Error('Zone introuvable');
+      err.statusCode = 404;
+      throw err;
+    }
+    const mairieCommune = mairieUser.mairieInfo?.commune || mairieUser.location?.commune;
+    if (mairieCommune && zone.commune && zone.commune.trim().toLowerCase() !== mairieCommune.trim().toLowerCase()) {
+      const err = new Error('Non autorisé à consulter les signalements d\'une autre commune');
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+
   const reports = await CitizenReport.find({ assignedZone: zoneId })
     .populate('citizen', 'name phone')
     .populate('assignedPME', 'name phone')
@@ -222,7 +306,9 @@ exports.getPmesInCommune = async (commune = null, status = null) => {
 exports.validatePme = async (pmeId, approved, reason = '', mairieUser) => {
   const pme = await User.findOne({ _id: pmeId, role: 'pme' });
   if (!pme) {
-    throw new Error('PME introuvable');
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   // Vérification territoriale : la mairie ne peut valider que les PME de sa localité (sauf admin)
@@ -230,7 +316,9 @@ exports.validatePme = async (pmeId, approved, reason = '', mairieUser) => {
   if (mairieCommune && pme.location?.commune) {
     const isSameCommune = pme.location.commune.trim().toLowerCase() === mairieCommune.trim().toLowerCase();
     if (!isSameCommune && mairieUser.role !== 'admin') {
-      throw new Error(`Non autorisé : cette PME relève de la commune de "${pme.location.commune}"`);
+      const err = new Error(`Non autorisé : cette PME relève de la commune de "${pme.location.commune}"`);
+      err.statusCode = 403;
+      throw err;
     }
   }
 
@@ -272,16 +360,43 @@ exports.validatePme = async (pmeId, approved, reason = '', mairieUser) => {
   return pme;
 };
 
-// Assigner une zone à une PME
+// Assigner une zone à une PME (avec vérification territoriale et statut PME)
 exports.assignZoneToPme = async (pmeId, zoneId, mairieUser) => {
   const pme = await User.findOne({ _id: pmeId, role: 'pme' });
   if (!pme) {
-    throw new Error('PME introuvable');
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (!pme.isActive || pme.validationStatus !== 'approved') {
+    const err = new Error('La PME doit être validée et active avant de recevoir une zone');
+    err.statusCode = 400;
+    throw err;
   }
 
   const zone = await Zone.findById(zoneId);
   if (!zone) {
-    throw new Error('Zone introuvable');
+    const err = new Error('Zone introuvable');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (mairieUser && mairieUser.role !== 'admin') {
+    const mairieCommune = mairieUser.mairieInfo?.commune || mairieUser.location?.commune;
+    if (mairieCommune) {
+      const mNorm = mairieCommune.trim().toLowerCase();
+      if (pme.location?.commune && pme.location.commune.trim().toLowerCase() !== mNorm) {
+        const err = new Error(`Non autorisé : cette PME relève de la commune "${pme.location.commune}"`);
+        err.statusCode = 403;
+        throw err;
+      }
+      if (zone.commune && zone.commune.trim().toLowerCase() !== mNorm) {
+        const err = new Error(`Non autorisé : cette zone relève de la commune "${zone.commune}"`);
+        err.statusCode = 403;
+        throw err;
+      }
+    }
   }
 
   // Assigner
@@ -334,14 +449,18 @@ exports.getZttsInCommune = async (commune = null, status = null) => {
 exports.validateZtt = async (zttId, approved, reason = '', mairieUser) => {
   const ztt = await User.findOne({ _id: zttId, role: 'ztt' });
   if (!ztt) {
-    throw new Error('Centre ZTT introuvable');
+    const err = new Error('Centre ZTT introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   const mairieCommune = mairieUser.mairieInfo?.commune || mairieUser.location?.commune;
   if (mairieCommune && ztt.location?.commune) {
     const isSameCommune = ztt.location.commune.trim().toLowerCase() === mairieCommune.trim().toLowerCase();
     if (!isSameCommune && mairieUser.role !== 'admin') {
-      throw new Error(`Non autorisé : ce centre ZTT relève de la commune de "${ztt.location.commune}"`);
+      const err = new Error(`Non autorisé : ce centre ZTT relève de la commune de "${ztt.location.commune}"`);
+      err.statusCode = 403;
+      throw err;
     }
   }
 

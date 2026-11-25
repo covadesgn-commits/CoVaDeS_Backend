@@ -3,6 +3,7 @@ const router = express.Router();
 const { protect, authorize } = require('../middleware/auth.middleware');
 const pmeController = require('../controllers/pme.controller');
 const abonnementController = require('../controllers/abonnement.controller');
+const { addCollectorValidation, validate } = require('../utils/validation');
 
 // Toutes les routes PME nécessitent l'authentification
 router.use(protect);
@@ -47,7 +48,7 @@ router.get('/collectors', authorize('pme'), pmeController.getCollectors);
 
 // @desc    Ajouter un collecteur
 // @route   POST /api/pme/collectors
-router.post('/collectors', authorize('pme'), pmeController.addCollector);
+router.post('/collectors', authorize('pme'), addCollectorValidation, validate, pmeController.addCollector);
 
 // ========================================================
 // ROUTE PARAMÉTRÉE PUBLIQUE (Accessible aux citoyens authentifiés)
