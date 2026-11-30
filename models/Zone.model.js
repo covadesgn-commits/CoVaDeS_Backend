@@ -11,6 +11,21 @@ const zoneSchema = new mongoose.Schema({
     required: [true, 'Please provide commune'],
     trim: true
   },
+  code: { type: String, trim: true },
+  sectors: [{ type: String, trim: true }],
+  households: { type: Number, default: 0 },
+  area: { type: Number, default: 0 },
+  accessibility: { type: String, enum: ['facile', 'moyenne', 'difficile'], default: 'facile' },
+  collectionFrequency: { type: String, trim: true },
+  priority: { type: String, enum: ['faible', 'moyenne', 'élevée', 'urgente'], default: 'moyenne' },
+  floodRisk: { type: Boolean, default: false },
+  gatheringPoints: [{
+    name: { type: String, trim: true },
+    landmark: { type: String, trim: true },
+    coordinates: [Number]
+  }],
+  mainProblems: [{ type: String, trim: true }],
+  notes: { type: String, trim: true },
   quartier: {
     type: String,
     trim: true
@@ -52,8 +67,8 @@ const zoneSchema = new mongoose.Schema({
 });
 
 // Index for geospatial queries
-zoneSchema.index({ 'center.coordinates': '2dsphere' });
-zoneSchema.index({ 'boundaries.coordinates': '2dsphere' });
+zoneSchema.index({ center: '2dsphere' });
+zoneSchema.index({ boundaries: '2dsphere' });
 
 module.exports = mongoose.model('Zone', zoneSchema);
 

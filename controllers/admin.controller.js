@@ -1,4 +1,5 @@
 const adminService = require('../services/admin.service');
+const { adminAudit } = require('../services/adminSupervision.service');
 
 // User Management
 // @desc    Get all users
@@ -37,7 +38,11 @@ exports.getUser = async (req, res, next) => {
 // @access  Private (Admin)
 exports.updateUser = async (req, res, next) => {
   try {
-    const user = await adminService.updateUser(req.params.id, req.body);
+    // La suspension passe par la supervision : sessions fermées, agents suspendus avec le compte principal, journal
+    if (req.body?.isActive !== undefined) await require('../services/adminSupervision.service').setUserActive(req, req.params.id, req.body.isActive);
+    const { isActive, ...changes } = req.body ?? {};
+    const user = await adminService.updateUser(req.params.id, changes);
+    if (Object.keys(changes).length) await adminAudit(req, { action: 'account.update', entityType: 'user', entityId: user._id, entityLabel: `${user.name} (${user.role})`, after: Object.keys(changes) });
     res.status(200).json({
       success: true,
       data: user
@@ -85,6 +90,7 @@ exports.getAllZones = async (req, res, next) => {
 exports.createZone = async (req, res, next) => {
   try {
     const zone = await adminService.createZone(req.body);
+    await adminAudit(req, { action: 'zone.create', entityType: 'zone', entityId: zone._id, entityLabel: `${zone.name} (${zone.commune ?? ''})` });
     res.status(201).json({
       success: true,
       data: zone
@@ -100,6 +106,7 @@ exports.createZone = async (req, res, next) => {
 exports.updateZone = async (req, res, next) => {
   try {
     const zone = await adminService.updateZone(req.params.id, req.body);
+    await adminAudit(req, { action: 'zone.update', entityType: 'zone', entityId: zone._id, entityLabel: `${zone.name} (${zone.commune ?? ''})`, after: req.body });
     res.status(200).json({
       success: true,
       data: zone
@@ -115,6 +122,7 @@ exports.updateZone = async (req, res, next) => {
 exports.deleteZone = async (req, res, next) => {
   try {
     const result = await adminService.deleteZone(req.params.id);
+    await adminAudit(req, { action: 'zone.deactivate', entityType: 'zone', entityId: req.params.id, entityLabel: 'Zone désactivée' });
     res.status(200).json({
       success: true,
       data: result
@@ -131,6 +139,7 @@ exports.assignPMEToZone = async (req, res, next) => {
   try {
     const { pmeId } = req.body;
     const zone = await adminService.assignPMEToZone(req.params.id, pmeId);
+    await adminAudit(req, { action: 'zone.assign_pme', entityType: 'zone', entityId: zone._id, entityLabel: `${zone.name} (${zone.commune ?? ''})`, after: { pme: pmeId } });
     res.status(200).json({
       success: true,
       data: zone
@@ -140,81 +149,28 @@ exports.assignPMEToZone = async (req, res, next) => {
   }
 };
 
-// Category Management
-// @desc    Get all categories
-// @route   GET /api/admin/categories
-// @access  Private (Admin)
-exports.getAllCategories = async (req, res, next) => {
+const accounts = require('../services/accountValidation.service');
+
+exports.createUser = async (req, res, next) => {
   try {
-    const categories = await adminService.getAllCategories();
-    res.status(200).json({
-      success: true,
-      count: categories.length,
-      data: categories
-    });
+    res.status(201).json({ success: true, data: await accounts.createByAdmin(req.user, req.body) });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Create category
-// @route   POST /api/admin/categories
-// @access  Private (Admin)
-exports.createCategory = async (req, res, next) => {
+exports.listPartnerRequests = async (req, res, next) => {
   try {
-    const category = await adminService.createCategory(req.body);
-    res.status(201).json({
-      success: true,
-      data: category
-    });
+    res.status(200).json({ success: true, data: await accounts.listPending({ status: req.query.status || 'pending' }) });
   } catch (error) {
     next(error);
   }
 };
 
-// @desc    Update category
-// @route   PUT /api/admin/categories/:id
-// @access  Private (Admin)
-exports.updateCategory = async (req, res, next) => {
+exports.decidePartner = async (req, res, next) => {
   try {
-    const category = await adminService.updateCategory(req.params.id, req.body);
-    res.status(200).json({
-      success: true,
-      data: category
-    });
+    res.status(200).json({ success: true, data: await accounts.decide(req.user, req.params.id, req.body) });
   } catch (error) {
     next(error);
   }
 };
-
-// @desc    Delete category
-// @route   DELETE /api/admin/categories/:id
-// @access  Private (Admin)
-exports.deleteCategory = async (req, res, next) => {
-  try {
-    const result = await adminService.deleteCategory(req.params.id);
-    res.status(200).json({
-      success: true,
-      data: result
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// System Statistics
-// @desc    Get system statistics
-// @route   GET /api/admin/stats
-// @access  Private (Admin)
-exports.getSystemStats = async (req, res, next) => {
-  try {
-    const stats = await adminService.getSystemStats();
-    res.status(200).json({
-      success: true,
-      data: stats
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-

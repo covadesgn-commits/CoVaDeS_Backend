@@ -18,8 +18,8 @@ const paymentSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF'],
+    default: 'GNF' // franc guinéen : seule devise de la plateforme
   },
   status: {
     type: String,

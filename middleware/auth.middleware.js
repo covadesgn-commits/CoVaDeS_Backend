@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User.model');
+const { idempotencyMiddleware } = require('../utils/idempotency');
 
 // Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
@@ -12,7 +13,7 @@ exports.protect = async (req, res, next) => {
   if (!token) {
     return res.status(401).json({
       success: false,
-      message: 'Not authorized to access this route'
+      message: 'Votre session a expiré. Reconnectez-vous.'
     });
   }
 
@@ -26,24 +27,35 @@ exports.protect = async (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: 'User not found'
+        message: 'Votre session a expiré. Reconnectez-vous.'
       });
     }
 
     if (!req.user.isActive) {
       return res.status(401).json({
         success: false,
-        message: 'User account is deactivated'
+        message: 'Ce compte est suspendu. Contactez l’administration.'
       });
     }
 
-    next();
+    // Session fermée à distance (changement de mot de passe, « déconnecter partout », désactivation)
+    if ((decoded.tv || 0) !== (req.user.tokenVersion || 0)) {
+      return res.status(401).json({ success: false, message: 'Votre session a expiré. Reconnectez-vous.' });
+    }
+
+    // Un compte partenaire non validé n'accède à aucun espace
+    if (req.user.accountStatus && req.user.accountStatus !== 'active') {
+      return res.status(403).json({ success: false, code: 'ACCOUNT_PENDING', message: 'Votre compte n’est pas encore validé.' });
+    }
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: 'Not authorized to access this route'
+      message: 'Votre session a expiré. Reconnectez-vous.'
     });
   }
+
+  // Envoi répété d'une même opération (en-tête Idempotency-Key) : exécutée une seule fois
+  return idempotencyMiddleware(req, res, next);
 };
 
 // Grant access to specific roles
@@ -52,7 +64,7 @@ exports.authorize = (...roles) => {
     if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: `User role '${req.user.role}' is not authorized to access this route`
+        message: 'Votre compte ne permet pas d’accéder à cette rubrique.'
       });
     }
     next();

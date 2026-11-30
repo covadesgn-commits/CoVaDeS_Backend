@@ -25,8 +25,8 @@ const productSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF'],
+    default: 'GNF' // franc guinéen : seule devise de la plateforme
   },
   stock: {
     type: Number,
@@ -37,20 +37,39 @@ const productSchema = new mongoose.Schema({
   category: {
     type: String,
     required: true,
-    enum: ['meuble', 'décoration', 'vêtement', 'accessoire', 'outil', 'autre']
+    enum: ['meuble', 'décoration', 'vêtement', 'accessoire', 'outil', 'matériau', 'emballage', 'papier', 'autre']
   },
   materials: [{
     type: String,
     enum: ['plastique', 'papier', 'métal', 'verre', 'organique', 'électronique', 'textile', 'autre']
   }],
+  // Fiche produit fini (module Usine)
+  ref: String,
+  unit: { type: String, default: 'pièce' },
+  dimensions: String,
+  weightKg: Number,
+  quantityProduced: { type: Number, default: 0 },
+  // Quantités produites mais pas encore validées par la qualité : jamais vendables
+  pendingQc: { type: Number, default: 0 },
+  defective: { type: Number, default: 0 },
   isAvailable: {
     type: Boolean,
     default: true
   },
+  // Visible sur la marketplace : uniquement après validation de l'annonce par CoVaDeS (listing.status = publiée)
   isPublished: {
     type: Boolean,
-    default: true // Automatically published to marketplace
+    default: false
   },
+  listing: {
+    status: { type: String, enum: ['brouillon', 'en_attente', 'publiée', 'refusée', 'suspendue'], default: 'brouillon' },
+    reason: String,
+    submittedAt: Date,
+    decidedAt: Date,
+    decidedBy: String
+  },
+  // Unités retirées du stock vendable pour des commandes confirmées, pas encore remises
+  reserved: { type: Number, default: 0, min: 0 },
   publishedDate: {
     type: Date,
     default: Date.now

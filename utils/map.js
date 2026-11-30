@@ -70,6 +70,7 @@ exports.assignPMEToZone = async (zoneId, User) => {
   try {
     const pme = await User.findOne({
       role: 'pme',
+      'pmeInfo.site': null,
       'pmeInfo.zone': zoneId,
       isActive: true
     });

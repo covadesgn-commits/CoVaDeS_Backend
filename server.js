@@ -26,26 +26,51 @@ const productRoutes = require('./routes/product.routes');
 const marketplaceRoutes = require('./routes/marketplace.routes');
 const mairieRoutes = require('./routes/mairie.routes');
 const adminRoutes = require('./routes/admin.routes');
-const paymentRoutes = require('./routes/payment.routes');
+const orderRoutes = require('./routes/order.routes');
+const fieldRoutes = require('./routes/field.routes');
+const publicRoutes = require('./routes/public.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
+const { sanitizeInput, apiLimiter, authLimiter, otpLimiter } = require('./middleware/security.middleware');
 
 const app = express();
 
 // Security middleware
 app.use(helmet());
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/;
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  credentials: true
+  origin(origin, callback) {
+    const allowed =
+      !origin ||
+      allowedOrigins.includes(origin) ||
+      (process.env.NODE_ENV !== 'production' && LOCAL_ORIGIN.test(origin));
+    callback(null, allowed);
+  },
+  credentials: true,
+  // Le client (web ou application) sait ainsi qu'une réponse rejoue une opération déjà traitée
+  exposedHeaders: ['Idempotent-Replayed']
 }));
 
-// Body parser middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Body parser middleware (taille limitée : les photos passent par multipart, pas par JSON)
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-// Static files (for uploaded images)
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Neutralise les opérateurs MongoDB ($gt, $where…) glissés dans les requêtes
+app.use(sanitizeInput);
+
+// Limitation des requêtes : générale, puis stricte sur l'authentification
+app.use('/api', apiLimiter);
+app.use(['/api/auth/login', '/api/auth/register'], authLimiter);
+app.use(['/api/auth/verify-otp', '/api/auth/resend-otp'], otpLimiter);
+
+// Les photos sont hébergées sur Cloudinary : le dossier local uploads/ ne sert que de transit
+// et n'est plus exposé publiquement.
 
 // MongoDB connection
 if (!process.env.MONGODB_URI) {
@@ -69,7 +94,11 @@ app.use('/api/products', productRoutes);
 app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
-app.use('/api/payments', paymentRoutes);
+// Les anciennes routes /api/payments sont retirées : leur « vérification » validait un paiement sans preuve.
+// Les paiements sont saisis sur les commandes (/api/orders, /api/factory/module/sales).
+app.use('/api/orders', orderRoutes);
+app.use('/api/field', fieldRoutes);
+app.use('/api/public', publicRoutes);
 
 // Root
 app.get('/', (req, res) => {

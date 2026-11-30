@@ -7,7 +7,7 @@ exports.createEntry = async (req, res, next) => {
   try {
     const { reportId, receivedWeight, notes } = req.body;
     const entry = await zttService.createZTTEntry(
-      req.user.id,
+      req.ztt.id,
       reportId,
       receivedWeight,
       notes
@@ -29,7 +29,7 @@ exports.completeSorting = async (req, res, next) => {
     const { sortedMaterials } = req.body;
     const result = await zttService.completeSorting(
       req.params.id,
-      req.user.id,
+      req.ztt.id,
       sortedMaterials
     );
     res.status(200).json({
@@ -46,7 +46,7 @@ exports.completeSorting = async (req, res, next) => {
 // @access  Private (ZTT)
 exports.getEntries = async (req, res, next) => {
   try {
-    const entries = await zttService.getZTTEntries(req.user.id, req.query);
+    const entries = await zttService.getZTTEntries(req.ztt.id, req.query);
     res.status(200).json({
       success: true,
       count: entries.length,
@@ -78,7 +78,7 @@ exports.getAvailableMaterials = async (req, res, next) => {
 // @access  Private (ZTT)
 exports.getStats = async (req, res, next) => {
   try {
-    const stats = await zttService.getZTTStats(req.user.id);
+    const stats = await zttService.getZTTStats(req.ztt.id);
     res.status(200).json({
       success: true,
       data: stats

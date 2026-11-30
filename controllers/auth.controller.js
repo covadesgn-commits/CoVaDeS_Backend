@@ -109,3 +109,15 @@ exports.changePassword = async (req, res, next) => {
   }
 };
 
+
+// @desc    Fermer toutes les sessions du compte
+// @route   POST /api/auth/logout-all
+// @access  Private
+exports.logoutAll = async (req, res, next) => {
+  try {
+    const result = await authService.logoutAll(req.user._id);
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};

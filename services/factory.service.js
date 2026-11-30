@@ -1,3 +1,4 @@
+const { httpError } = require('../utils/httpError');
 const MaterialAvailable = require('../models/MaterialAvailable.model');
 const FactoryProduct = require('../models/FactoryProduct.model');
 const CitizenReport = require('../models/CitizenReport.model');
@@ -20,75 +21,32 @@ exports.getAvailableMaterials = async (filters = {}) => {
   return materials;
 };
 
-// Request material pickup
-exports.requestPickup = async (materialId, factoryId) => {
-  const material = await MaterialAvailable.findById(materialId);
-
-  if (!material) {
-    throw new Error('Material not found');
-  }
-
-  if (material.status !== 'disponible') {
-    throw new Error('Material is not available');
-  }
-
-  material.status = 'réservé';
-  material.reservedBy = {
-    factory: factoryId,
-    reservedDate: new Date(),
-    pickupRequestDate: new Date()
-  };
-  await material.save();
-
-  // Notify ZTT
-  await createNotification(
-    material.ztt,
-    'pickup_request',
-    'Demande de récupération',
-    `Une usine a demandé la récupération de matières`,
-    { type: 'material', id: material._id },
-    'high',
-    `/ztt/materials/${material._id}`
-  );
-
-  return material;
+// Request material pickup : crée une demande d'approvisionnement tracée (module Usine)
+exports.requestPickup = async (materialId, factoryId, body = {}) => {
+  const module = require('./factoryModule.service');
+  const actor = { _id: factoryId, name: 'Usine' };
+  const request = await module.createRequest({ factory: { id: factoryId }, user: actor }, materialId, body);
+  return MaterialAvailable.findById(request.lot?._id ?? request.lot);
 };
 
-// Mark material as recovered
+// Lots demandés, réservés, prêts ou récupérés par cette usine
+exports.getReservations = async (factoryId) => {
+  return MaterialAvailable.find({ $or: [{ 'request.factory': factoryId }, { 'reservedBy.factory': factoryId }, { 'recoveredBy.factory': factoryId }] })
+    .populate('ztt', 'name zttInfo.centerName zttInfo.address phone')
+    .sort({ updatedAt: -1 })
+    .lean();
+};
+
+// Mark material as recovered : réception simple, acceptée sans réserve, de la quantité expédiée
 exports.markRecovered = async (materialId, factoryId) => {
+  const module = require('./factoryModule.service');
+  const SupplyRequest = require('../models/SupplyRequest.model');
   const material = await MaterialAvailable.findById(materialId);
-
-  if (!material) {
-    throw new Error('Material not found');
-  }
-
-  if (material.reservedBy.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
-  }
-
-  material.status = 'récupéré';
-  material.recoveredBy = {
-    factory: factoryId,
-    recoveredDate: new Date()
-  };
-  await material.save();
-
-  // Update related report
-  const zttEntry = await require('../models/ZTTEntry.model').findById(material.zttEntry);
-  if (zttEntry) {
-    const report = await CitizenReport.findById(zttEntry.report);
-    if (report) {
-      report.status = 'récupéré_usine';
-      report.factoryRecovery = {
-        factory: factoryId,
-        material: material._id,
-        recoveredDate: new Date()
-      };
-      await report.save();
-    }
-  }
-
-  return material;
+  if (!material) throw httpError(404, 'Lot introuvable.');
+  const request = await SupplyRequest.findOne({ lot: materialId, factory: factoryId, status: 'récupérée' });
+  if (!request) throw httpError(400, 'La ZTT doit d’abord valider la sortie de ce lot.');
+  await module.receive({ factory: { id: factoryId }, user: { _id: factoryId, name: 'Usine' } }, request._id, { receivedQty: request.reception?.shippedQty || material.quantity, decision: 'acceptée' });
+  return MaterialAvailable.findById(materialId);
 };
 
 // Create product
@@ -117,11 +75,11 @@ exports.createProduct = async (factoryId, productData, images) => {
     description,
     images: imageUrls,
     price,
-    currency: currency || 'XOF',
-    stock,
+    currency: 'GNF',
+    stock: 0, // le stock vient de la production validée par la qualité
     category,
     materials: materials || [],
-    isPublished: true // Automatically publish to marketplace
+    isPublished: false
   });
 
   return product;
@@ -150,14 +108,14 @@ exports.updateProduct = async (productId, factoryId, updateData) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    throw new Error('Product not found');
+    throw httpError(404, 'Produit introuvable.');
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
+    throw httpError(403, 'Vous n’avez pas accès à cet élément.');
   }
 
-  const allowedUpdates = ['name', 'description', 'price', 'stock', 'category', 'materials', 'isAvailable', 'isPublished'];
+  const allowedUpdates = ['name', 'description', 'price', 'category', 'materials', 'isAvailable'];
   const updates = {};
 
   Object.keys(updateData).forEach(key => {
@@ -177,16 +135,22 @@ exports.deleteProduct = async (productId, factoryId) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    throw new Error('Product not found');
+    throw httpError(404, 'Produit introuvable.');
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
+    throw httpError(403, 'Vous n’avez pas accès à cet élément.');
+  }
+
+  // Un produit déjà fabriqué ou commandé reste pour la traçabilité : on le retire de la vente au lieu de le supprimer
+  const Order = require('../models/Order.model');
+  if (product.quantityProduced > 0 || (await Order.exists({ 'items.product': product._id }))) {
+    throw httpError(400, 'Ce produit a déjà été fabriqué ou commandé : retirez-le de la vente au lieu de le supprimer.');
   }
 
   await product.deleteOne();
 
-  return { message: 'Product deleted successfully' };
+  return { message: 'Produit supprimé.' };
 };
 
 // Get factory statistics

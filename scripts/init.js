@@ -14,7 +14,6 @@ if (dns.getServers().every((s) => s === '127.0.0.1' || s === '::1')) {
 const mongoose = require('mongoose');
 const User = require('../models/User.model');
 const WasteCategory = require('../models/WasteCategory.model');
-const bcrypt = require('bcryptjs');
 
 const defaultCategories = [
   { name: 'Plastique', code: 'PLAST', description: 'Déchets en plastique', color: '#FF6B6B' },
@@ -54,12 +53,11 @@ async function init() {
     
     const existingAdmin = await User.findOne({ phone: adminPhone, role: 'admin' });
     if (!existingAdmin) {
-      const hashedPassword = await bcrypt.hash(adminPassword, 10);
       await User.create({
         name: 'Admin',
         phone: adminPhone,
         role: 'admin',
-        password: hashedPassword,
+        password: adminPassword,
         isPhoneVerified: true,
         isActive: true
       });

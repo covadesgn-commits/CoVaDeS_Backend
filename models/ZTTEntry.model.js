@@ -9,22 +9,77 @@ const zttEntrySchema = new mongoose.Schema({
   report: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'CitizenReport',
-    required: true
+    default: null
   },
+  // Livraison déclarée par une PME (module PME) : la quantité déclarée reste distincte de la quantité reçue
+  pmeCollection: { type: mongoose.Schema.Types.ObjectId, ref: 'Collection', default: null },
+  pme: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  declaredWeight: Number,
+  gapReason: String,
+  confirmedBy: String,
   receivedDate: {
     type: Date,
     default: Date.now
   },
   receivedWeight: {
-    type: Number, // in kg
-    required: true
+    type: Number, // poids net accepté, en kg (0 tant que la pesée n'est pas faite)
+    default: 0
   },
+  ref: { type: String },
+  // Réception (module ZTT) : file d'attente, pesée et décision
+  status: {
+    type: String,
+    enum: ['arrivée', 'en_attente_controle', 'en_pesée', 'acceptée', 'acceptée_réserve', 'refusée_partielle', 'refusée'],
+    default: 'acceptée'
+  },
+  arrivedAt: Date,
+  unannounced: { type: Boolean, default: false },
+  unannouncedReason: String,
+  vehicle: String,
+  driver: { name: String, phone: String },
+  declaredCategories: [String],
+  weighing: {
+    grossWeight: Number,
+    tareWeight: Number,
+    netWeight: Number,
+    unit: { type: String, default: 'kg' },
+    scale: String,
+    weighedBy: String,
+    weighedAt: Date
+  },
+  decision: {
+    type: { type: String, enum: ['acceptée', 'acceptée_réserve', 'refus_partiel', 'refus_total'] },
+    reasons: [String],
+    refusedWeight: Number,
+    note: String,
+    by: String,
+    at: Date
+  },
+  photos: [String],
+  // Tri : opération liée au lot reçu d'origine
+  sortingStatus: { type: String, enum: ['non_disponible', 'à_trier', 'en_cours', 'terminé'], default: 'à_trier' },
+  sortingOperation: {
+    startedAt: Date,
+    team: String,
+    agent: String,
+    station: String
+  },
+  residuesWeight: Number,
+  lossWeight: Number,
+  sortingNotes: String,
+  history: [{
+    action: String,
+    detail: String,
+    by: String,
+    at: { type: Date, default: Date.now }
+  }],
   sortedMaterials: [{
     material: {
       type: String,
       required: true,
       enum: ['plastique', 'papier', 'métal', 'verre', 'organique', 'électronique', 'textile', 'autre']
     },
+    subCategory: String,
     quantity: {
       type: Number,
       required: true

@@ -1,7 +1,6 @@
+const { httpError } = require('../utils/httpError');
 const User = require('../models/User.model');
 const Zone = require('../models/Zone.model');
-const WasteCategory = require('../models/WasteCategory.model');
-const CitizenReport = require('../models/CitizenReport.model');
 
 // User management
 exports.getAllUsers = async (filters = {}) => {
@@ -26,38 +25,46 @@ exports.getUserById = async (userId) => {
   const user = await User.findById(userId).select('-password');
   
   if (!user) {
-    throw new Error('User not found');
+    throw httpError(404, 'Utilisateur introuvable.');
   }
 
   return user;
 };
 
-exports.updateUser = async (userId, updateData) => {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { $set: updateData },
-    { new: true, runValidators: true }
-  ).select('-password');
+// Seuls ces champs sont modifiables par l'administration ; le mot de passe et les champs de sécurité ne le sont jamais
+// Le rattachement et le profil des agents se gèrent dans l'espace de leur organisation, pas ici
+const ADMIN_EDITABLE = ['name', 'email', 'location'];
 
+exports.updateUser = async (userId, updateData) => {
+  const user = await User.findById(userId);
   if (!user) {
-    throw new Error('User not found');
+    const error = new Error('Utilisateur introuvable.');
+    error.statusCode = 404;
+    throw error;
   }
 
-  return user;
+  const wasActive = user.isActive;
+  ADMIN_EDITABLE.filter((key) => updateData[key] !== undefined).forEach((key) => user.set(key, updateData[key]));
+  // Une désactivation ferme immédiatement toutes les sessions du compte
+  if (wasActive && user.isActive === false) user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save();
+
+  return User.findById(userId).select('-password');
 };
 
 exports.deleteUser = async (userId) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    throw new Error('User not found');
+    throw httpError(404, 'Utilisateur introuvable.');
   }
 
   // Soft delete - deactivate instead of deleting
   user.isActive = false;
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
 
-  return { message: 'User deactivated successfully' };
+  return { message: 'Compte désactivé.' };
 };
 
 // Zone management
@@ -82,7 +89,7 @@ exports.updateZone = async (zoneId, updateData) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw httpError(404, 'Zone introuvable.');
   }
 
   return zone;
@@ -96,10 +103,10 @@ exports.deleteZone = async (zoneId) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw httpError(404, 'Zone introuvable.');
   }
 
-  return { message: 'Zone deactivated successfully' };
+  return { message: 'Zone désactivée.' };
 };
 
 exports.assignPMEToZone = async (zoneId, pmeId) => {
@@ -107,11 +114,12 @@ exports.assignPMEToZone = async (zoneId, pmeId) => {
   const pme = await User.findById(pmeId);
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw httpError(404, 'Zone introuvable.');
   }
 
-  if (!pme || pme.role !== 'pme') {
-    throw new Error('Invalid PME');
+  // Une zone est confiée à une PME (compte principal), jamais à l'un de ses agents
+  if (!pme || pme.role !== 'pme' || pme.pmeInfo?.site) {
+    throw httpError(400, 'PME introuvable.');
   }
 
   zone.assignedPME = pmeId;
@@ -124,78 +132,3 @@ exports.assignPMEToZone = async (zoneId, pmeId) => {
 
   return zone;
 };
-
-// Waste category management
-exports.getAllCategories = async () => {
-  const categories = await WasteCategory.find({ isActive: true })
-    .sort({ name: 1 });
-
-  return categories;
-};
-
-exports.createCategory = async (categoryData) => {
-  const category = await WasteCategory.create(categoryData);
-  return category;
-};
-
-exports.updateCategory = async (categoryId, updateData) => {
-  const category = await WasteCategory.findByIdAndUpdate(
-    categoryId,
-    { $set: updateData },
-    { new: true, runValidators: true }
-  );
-
-  if (!category) {
-    throw new Error('Category not found');
-  }
-
-  return category;
-};
-
-exports.deleteCategory = async (categoryId) => {
-  const category = await WasteCategory.findByIdAndUpdate(
-    categoryId,
-    { isActive: false },
-    { new: true }
-  );
-
-  if (!category) {
-    throw new Error('Category not found');
-  }
-
-  return { message: 'Category deactivated successfully' };
-};
-
-// System statistics
-exports.getSystemStats = async () => {
-  const totalUsers = await User.countDocuments();
-  const usersByRole = await User.aggregate([
-    { $group: { _id: '$role', count: { $sum: 1 } } }
-  ]);
-
-  const totalReports = await CitizenReport.countDocuments();
-  const reportsByStatus = await CitizenReport.aggregate([
-    { $group: { _id: '$status', count: { $sum: 1 } } }
-  ]);
-
-  const totalZones = await Zone.countDocuments({ isActive: true });
-  const totalCategories = await WasteCategory.countDocuments({ isActive: true });
-
-  return {
-    users: {
-      total: totalUsers,
-      byRole: usersByRole
-    },
-    reports: {
-      total: totalReports,
-      byStatus: reportsByStatus
-    },
-    zones: {
-      total: totalZones
-    },
-    categories: {
-      total: totalCategories
-    }
-  };
-};
-

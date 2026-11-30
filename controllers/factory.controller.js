@@ -23,7 +23,8 @@ exports.requestPickup = async (req, res, next) => {
   try {
     const material = await factoryService.requestPickup(
       req.params.id,
-      req.user.id
+      req.factory.id,
+      req.body ?? {}
     );
     res.status(200).json({
       success: true,
@@ -41,7 +42,7 @@ exports.markRecovered = async (req, res, next) => {
   try {
     const material = await factoryService.markRecovered(
       req.params.id,
-      req.user.id
+      req.factory.id
     );
     res.status(200).json({
       success: true,
@@ -58,7 +59,7 @@ exports.markRecovered = async (req, res, next) => {
 exports.createProduct = async (req, res, next) => {
   try {
     const product = await factoryService.createProduct(
-      req.user.id,
+      req.factory.id,
       req.body,
       req.files
     );
@@ -76,7 +77,7 @@ exports.createProduct = async (req, res, next) => {
 // @access  Private (Factory)
 exports.getProducts = async (req, res, next) => {
   try {
-    const products = await factoryService.getFactoryProducts(req.user.id, req.query);
+    const products = await factoryService.getFactoryProducts(req.factory.id, req.query);
     res.status(200).json({
       success: true,
       count: products.length,
@@ -94,7 +95,7 @@ exports.updateProduct = async (req, res, next) => {
   try {
     const product = await factoryService.updateProduct(
       req.params.id,
-      req.user.id,
+      req.factory.id,
       req.body
     );
     res.status(200).json({
@@ -113,7 +114,7 @@ exports.deleteProduct = async (req, res, next) => {
   try {
     const result = await factoryService.deleteProduct(
       req.params.id,
-      req.user.id
+      req.factory.id
     );
     res.status(200).json({
       success: true,
@@ -129,7 +130,7 @@ exports.deleteProduct = async (req, res, next) => {
 // @access  Private (Factory)
 exports.getStats = async (req, res, next) => {
   try {
-    const stats = await factoryService.getFactoryStats(req.user.id);
+    const stats = await factoryService.getFactoryStats(req.factory.id);
     res.status(200).json({
       success: true,
       data: stats
@@ -139,3 +140,12 @@ exports.getStats = async (req, res, next) => {
   }
 };
 
+
+exports.getReservations = async (req, res, next) => {
+  try {
+    const data = await factoryService.getReservations(req.factory.id);
+    res.status(200).json({ success: true, count: data.length, data });
+  } catch (error) {
+    next(error);
+  }
+};

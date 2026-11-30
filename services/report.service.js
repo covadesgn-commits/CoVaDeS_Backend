@@ -1,3 +1,4 @@
+const { httpError } = require('../utils/httpError');
 const CitizenReport = require('../models/CitizenReport.model');
 const User = require('../models/User.model');
 const Zone = require('../models/Zone.model');
@@ -117,7 +118,7 @@ exports.getReportById = async (reportId, userId = null) => {
     .populate('zttEntry');
 
   if (!report) {
-    throw new Error('Report not found');
+    throw httpError(404, 'Signalement introuvable.');
   }
 
   // Check access
@@ -128,7 +129,7 @@ exports.getReportById = async (reportId, userId = null) => {
         report.citizen._id.toString() !== userId.toString() &&
         (!report.assignedPME || report.assignedPME._id.toString() !== userId.toString()) &&
         (!report.assignedCollector || report.assignedCollector._id.toString() !== userId.toString())) {
-      throw new Error('Not authorized to access this report');
+      throw httpError(403, 'Vous n’avez pas accès à ce signalement.');
     }
   }
 
@@ -140,16 +141,16 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
   const report = await CitizenReport.findById(reportId);
 
   if (!report) {
-    throw new Error('Report not found');
+    throw httpError(404, 'Signalement introuvable.');
   }
 
   if (report.assignedPME && report.assignedPME.toString() !== pmeId.toString()) {
-    throw new Error('Not authorized to update this report');
+    throw httpError(403, 'Ce signalement n’est pas attribué à votre PME.');
   }
 
   const validStatuses = ['reçu', 'acceptée', 'en_route', 'collectée', 'livrée_ztt', 'rejetée'];
   if (!validStatuses.includes(status)) {
-    throw new Error('Invalid status');
+    throw httpError(400, 'Statut inconnu.');
   }
 
   report.status = status;
@@ -185,16 +186,16 @@ exports.assignCollector = async (reportId, pmeId, collectorId) => {
   const pme = await User.findById(pmeId);
 
   if (!report) {
-    throw new Error('Report not found');
+    throw httpError(404, 'Signalement introuvable.');
   }
 
   if (report.assignedPME && report.assignedPME.toString() !== pmeId.toString()) {
-    throw new Error('Not authorized');
+    throw httpError(403, 'Vous n’avez pas accès à cet élément.');
   }
 
   // Verify collector belongs to PME
   if (!pme.pmeInfo.collectors.includes(collectorId)) {
-    throw new Error('Collector does not belong to this PME');
+    throw httpError(400, 'Ce collecteur n’appartient pas à votre PME.');
   }
 
   report.assignedCollector = collectorId;

@@ -1,24 +1,26 @@
+const { httpError } = require('../utils/httpError');
 const ZTTEntry = require('../models/ZTTEntry.model');
 const CitizenReport = require('../models/CitizenReport.model');
 const MaterialAvailable = require('../models/MaterialAvailable.model');
 const { createNotification } = require('../utils/notifications');
+const { principal } = require('../utils/orgAccounts');
 
 // Create ZTT entry (when report is delivered)
 exports.createZTTEntry = async (zttId, reportId, receivedWeight, notes = null) => {
   const report = await CitizenReport.findById(reportId);
 
   if (!report) {
-    throw new Error('Report not found');
+    throw httpError(404, 'Signalement introuvable.');
   }
 
   if (report.status !== 'livrée_ztt') {
-    throw new Error('Report must be delivered to ZTT first');
+    throw httpError(400, 'Le signalement doit d’abord être livré à la ZTT.');
   }
 
   // Check if entry already exists
   const existingEntry = await ZTTEntry.findOne({ report: reportId });
   if (existingEntry) {
-    throw new Error('ZTT entry already exists for this report');
+    throw httpError(409, 'Une réception existe déjà pour ce signalement.');
   }
 
   const zttEntry = await ZTTEntry.create({
@@ -40,11 +42,11 @@ exports.completeSorting = async (zttEntryId, zttId, sortedMaterials) => {
   const zttEntry = await ZTTEntry.findById(zttEntryId);
 
   if (!zttEntry) {
-    throw new Error('ZTT entry not found');
+    throw httpError(404, 'Réception introuvable.');
   }
 
   if (zttEntry.ztt.toString() !== zttId.toString()) {
-    throw new Error('Not authorized');
+    throw httpError(403, 'Vous n’avez pas accès à cet élément.');
   }
 
   zttEntry.sortedMaterials = sortedMaterials;
@@ -52,11 +54,15 @@ exports.completeSorting = async (zttEntryId, zttId, sortedMaterials) => {
   zttEntry.sortingCompletedDate = new Date();
   await zttEntry.save();
 
-  // Update report
-  const report = await CitizenReport.findById(zttEntry.report);
-  report.status = 'tri_effectué';
-  report.sortedMaterials = sortedMaterials;
-  await report.save();
+  // Update report (une livraison issue d'un abonnement ou d'une demande de mairie n'a pas de signalement)
+  const report = zttEntry.report ? await CitizenReport.findById(zttEntry.report) : null;
+  const sourceCollection = !report && zttEntry.pmeCollection ? await require('../models/Collection.model').findById(zttEntry.pmeCollection).lean() : null;
+  const location = report?.location ?? sourceCollection?.location;
+  if (report) {
+    report.status = 'tri_effectué';
+    report.sortedMaterials = sortedMaterials;
+    await report.save();
+  }
 
   // Create material availability entries
   const materialEntries = [];
@@ -69,20 +75,18 @@ exports.completeSorting = async (zttEntryId, zttId, sortedMaterials) => {
       unit: material.unit || 'kg',
       quality: material.quality || 'moyenne',
       status: 'disponible',
-      location: report.location
+      location
     });
 
     materialEntries.push(materialAvailable);
 
     // Update report
-    report.status = 'disponible_matière';
+    if (report) report.status = 'disponible_matière';
   }
+  if (report && sortedMaterials.length) await report.save();
 
   // Notify factories about available materials
-  const factories = await require('../models/User.model').find({
-    role: 'factory',
-    isActive: true
-  });
+  const factories = await require('../models/User.model').find(principal('factory', { isActive: true }));
 
   for (const factory of factories) {
     await createNotification(

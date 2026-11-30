@@ -1,106 +1,56 @@
+const mongoose = require('mongoose');
+const { httpError } = require('../utils/httpError');
 const FactoryProduct = require('../models/FactoryProduct.model');
 
-// Get all published products
-exports.getProducts = async (filters = {}) => {
-  const query = { 
-    isPublished: true, 
-    isAvailable: true 
-  };
+// Catalogue public de la marketplace. Un produit n'y figure que si :
+//  - son annonce a été validée par CoVaDeS (listing.status = publiée) ;
+//  - il est en vente et a un stock réellement disponible (RG-U11).
+const VISIBLE = { isPublished: true, 'listing.status': 'publiée', isAvailable: { $ne: false }, stock: { $gt: 0 } };
 
-  if (filters.category) {
-    query.category = filters.category;
+// Seuls les champs utiles à l'acheteur sortent : ni contrôle qualité, ni rebuts, ni chiffre d'affaires
+const PUBLIC_FIELDS = 'name description images price currency stock unit dimensions weightKg category materials ref factory rating sales.totalSold publishedDate';
+const FACTORY_FIELDS = 'name factoryInfo.factoryName factoryInfo.commune location.commune';
+const SORTS = { recent: { publishedDate: -1, createdAt: -1 }, prix_asc: { price: 1 }, prix_desc: { price: -1 }, ventes: { 'sales.totalSold': -1 } };
+
+function escapeRegex(value) {
+  return String(value).trim().slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildQuery(filters = {}) {
+  const query = { ...VISIBLE };
+  if (filters.category) query.category = String(filters.category);
+  if (filters.material) query.materials = String(filters.material);
+  if (filters.factory && mongoose.isValidObjectId(filters.factory)) query.factory = filters.factory;
+  const min = Number(filters.minPrice);
+  const max = Number(filters.maxPrice);
+  if (min > 0 || max > 0) query.price = { ...(min > 0 ? { $gte: min } : {}), ...(max > 0 ? { $lte: max } : {}) };
+  const search = filters.search || filters.q;
+  if (search && String(search).trim()) {
+    const pattern = new RegExp(escapeRegex(search), 'i');
+    query.$or = [{ name: pattern }, { description: pattern }];
   }
+  return query;
+}
 
-  if (filters.material) {
-    query.materials = filters.material;
-  }
+exports.getProducts = async (filters = {}) =>
+  FactoryProduct.find(buildQuery(filters))
+    .select(PUBLIC_FIELDS)
+    .populate('factory', FACTORY_FIELDS)
+    .sort(SORTS[filters.sort] ?? SORTS.recent)
+    .limit(200)
+    .lean();
 
-  if (filters.minPrice) {
-    query.price = { ...query.price, $gte: filters.minPrice };
-  }
-
-  if (filters.maxPrice) {
-    query.price = { ...(query.price || {}), $lte: filters.maxPrice };
-  }
-
-  if (filters.search) {
-    query.$or = [
-      { name: { $regex: filters.search, $options: 'i' } },
-      { description: { $regex: filters.search, $options: 'i' } }
-    ];
-  }
-
-  const products = await FactoryProduct.find(query)
-    .populate('factory', 'name factoryInfo')
-    .sort({ createdAt: -1 });
-
-  return products;
-};
-
-// Get product by ID
 exports.getProductById = async (productId) => {
-  const product = await FactoryProduct.findById(productId)
-    .populate('factory', 'name factoryInfo location');
-
-  if (!product) {
-    throw new Error('Product not found');
-  }
-
-  if (!product.isPublished || !product.isAvailable) {
-    throw new Error('Product is not available');
-  }
-
-  return product;
+  if (!mongoose.isValidObjectId(productId)) throw httpError(404, 'Produit introuvable.');
+  const product = await FactoryProduct.findOne({ _id: productId, ...VISIBLE }).select(PUBLIC_FIELDS).populate('factory', FACTORY_FIELDS).lean();
+  if (!product) throw httpError(404, 'Ce produit n’est plus en vente.');
+  // Autres produits de la même usine, pour la fiche produit
+  const related = await FactoryProduct.find({ ...VISIBLE, factory: product.factory._id, _id: { $ne: product._id } }).select('name images price unit').limit(4).lean();
+  return { ...product, related };
 };
 
-// Get product categories
-exports.getCategories = async () => {
-  const categories = await FactoryProduct.distinct('category', {
-    isPublished: true,
-    isAvailable: true
-  });
+exports.getCategories = async () => FactoryProduct.distinct('category', VISIBLE);
 
-  return categories;
-};
+exports.getProductsByFactory = async (factoryId) => exports.getProducts({ factory: factoryId });
 
-// Get products by factory
-exports.getProductsByFactory = async (factoryId) => {
-  const products = await FactoryProduct.find({
-    factory: factoryId,
-    isPublished: true,
-    isAvailable: true
-  }).sort({ createdAt: -1 });
-
-  return products;
-};
-
-// Search products
-exports.searchProducts = async (searchTerm, filters = {}) => {
-  const query = {
-    isPublished: true,
-    isAvailable: true,
-    $or: [
-      { name: { $regex: searchTerm, $options: 'i' } },
-      { description: { $regex: searchTerm, $options: 'i' } }
-    ]
-  };
-
-  if (filters.category) {
-    query.category = filters.category;
-  }
-
-  if (filters.minPrice) {
-    query.price = { ...query.price, $gte: filters.minPrice };
-  }
-
-  if (filters.maxPrice) {
-    query.price = { ...(query.price || {}), $lte: filters.maxPrice };
-  }
-
-  const products = await FactoryProduct.find(query)
-    .populate('factory', 'name factoryInfo')
-    .sort({ createdAt: -1 });
-
-  return products;
-};
-
+exports.searchProducts = async (searchTerm, filters = {}) => exports.getProducts({ ...filters, search: searchTerm });
