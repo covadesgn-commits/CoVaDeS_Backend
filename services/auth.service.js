@@ -353,6 +353,13 @@ exports.login = async (identifier, password) => {
     throw err;
   }
 
+  if (!user.isPhoneVerified) {
+    const err = new Error('Votre numéro n\'est pas encore vérifié. Saisissez le code OTP envoyé par SMS pour activer votre compte.');
+    err.statusCode = 403;
+    err.code = 'PHONE_NOT_VERIFIED';
+    throw err;
+  }
+
   // Update last login
   user.lastLogin = new Date();
   await user.save();
