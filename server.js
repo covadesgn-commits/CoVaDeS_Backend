@@ -1,9 +1,11 @@
 const express = require('express');
+const http = require('http');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const helmet = require('helmet');
 const dotenv = require('dotenv');
 const path = require('path');
+const { initSocket } = require('./utils/socket');
 
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -56,15 +58,17 @@ const allowedOrigins = [
   ...(process.env.FRONTEND_URL ? process.env.FRONTEND_URL.split(',').map(u => u.trim()) : [])
 ];
 
+const corsOriginValidator = (origin, callback) => {
+  // Permettre les requêtes sans origine (applications mobiles, curl, Postman)
+  if (!origin) return callback(null, true);
+  if (allowedOrigins.includes(origin) || allowedOrigins.includes('*') || process.env.NODE_ENV !== 'production') {
+    return callback(null, true);
+  }
+  return callback(new Error(`Origine non autorisée par CORS: ${origin}`));
+};
+
 app.use(cors({
-  origin: (origin, callback) => {
-    // Permettre les requêtes sans origine (applications mobiles, curl, Postman)
-    if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*') || process.env.NODE_ENV !== 'production') {
-      return callback(null, true);
-    }
-    return callback(new Error(`Origine non autorisée par CORS: ${origin}`));
-  },
+  origin: corsOriginValidator,
   credentials: true
 }));
 
@@ -133,9 +137,13 @@ app.use((req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
+const server = http.createServer(app);
+initSocket(server, corsOriginValidator);
+app.server = server;
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
+  console.log(`🔌 Socket.io ready on port ${PORT}`);
   console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
 });
 
