@@ -49,6 +49,11 @@ const userSchema = new mongoose.Schema({
     code: String,
     expiresAt: Date
   },
+  // Password reset fields (code OTP, même modèle que la vérification)
+  passwordReset: {
+    code: String,
+    expiresAt: Date
+  },
   isPhoneVerified: {
     type: Boolean,
     default: false

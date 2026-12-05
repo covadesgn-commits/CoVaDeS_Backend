@@ -47,6 +47,38 @@ exports.resendOTP = async (req, res, next) => {
   }
 };
 
+// @desc    Forgot password (request reset code)
+// @route   POST /api/auth/forgot-password
+// @access  Public
+exports.forgotPassword = async (req, res, next) => {
+  try {
+    const { phone } = req.body;
+    const result = await authService.forgotPassword(phone);
+    res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Reset password with code
+// @route   POST /api/auth/reset-password
+// @access  Public
+exports.resetPassword = async (req, res, next) => {
+  try {
+    const { phone, otp, newPassword } = req.body;
+    const result = await authService.resetPassword(phone, otp, newPassword);
+    res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Login with password
 // @route   POST /api/auth/login
 // @access  Public
