@@ -8,7 +8,7 @@ const paymentSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['orange_money', 'mtn_momo', 'cash', 'other'],
+    enum: ['orange_money', 'mtn_momo', 'momo', 'cash', 'simulation', 'other'],
     required: true
   },
   amount: {
@@ -18,8 +18,8 @@ const paymentSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF', 'XOF', 'EUR', 'USD'],
+    default: 'GNF'
   },
   status: {
     type: String,
@@ -32,15 +32,14 @@ const paymentSchema = new mongoose.Schema({
     enum: ['product_purchase', 'service_fee', 'subscription', 'other'],
     required: true
   },
-  // Related entities
+  // Related entities (hydration manuelle sans refPath fragile)
   relatedEntity: {
     type: {
       type: String,
-      enum: ['product', 'report', 'service', 'other']
+      enum: ['product', 'report', 'service', 'subscription', 'prestation', 'order', 'other']
     },
     id: {
-      type: mongoose.Schema.Types.ObjectId,
-      refPath: 'relatedEntity.type'
+      type: mongoose.Schema.Types.ObjectId
     }
   },
   // Payment provider details

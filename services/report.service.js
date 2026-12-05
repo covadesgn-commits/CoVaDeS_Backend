@@ -3,7 +3,20 @@ const User = require('../models/User.model');
 const Zone = require('../models/Zone.model');
 const { reverseGeocode, assignPMEToZone } = require('../utils/map');
 const { createNotification } = require('../utils/notifications');
-const cloudinary = require('../config/cloudinary');
+const { storeMediaFile } = require('../utils/mediaStorage');
+
+const PME_ALLOWED_TRANSITIONS = {
+  reçu: ['acceptée', 'rejetée'],
+  acceptée: ['en_route', 'collectée', 'rejetée'],
+  en_route: ['collectée', 'rejetée'],
+  collectée: ['livrée_ztt'],
+  livrée_ztt: [],
+  tri_effectué: [],
+  disponible_matière: [],
+  récupéré_usine: [],
+  rejetée: [],
+  annulée: []
+};
 
 function escapeRegex(text) {
   if (!text) return '';
@@ -14,34 +27,30 @@ function escapeRegex(text) {
  * Créer un nouveau signalement avec routage géographique fiable
  */
 exports.createReport = async (reportData, files) => {
-  const { citizen, category, size, description, location, priority, isAmbiguousLocation = false } = reportData;
+  const { citizen, category, size, description, location, priority, isAmbiguousLocation = false, baseUrl = '' } = reportData;
 
-  // Traitement des photos
+  // Traitement des photos et audios
   const photoUrls = [];
   let audioUrl = null;
 
   if (files && files.length > 0) {
     for (const file of files) {
-      if (file.mimetype && file.mimetype.startsWith('audio/')) {
-        try {
-          const result = await cloudinary.uploader.upload(file.path, {
-            folder: 'ecocollect/reports/audio',
-            resource_type: 'video' // Cloudinary traite les audios comme video/raw
-          });
-          audioUrl = result.secure_url;
-        } catch (e) {
-          audioUrl = file.filename || file.path;
-        }
+      const isAudio = (file.mimetype && file.mimetype.startsWith('audio/')) ||
+        file.fieldname === 'audio';
+
+      if (isAudio) {
+        audioUrl = await storeMediaFile(file, {
+          folder: 'covades/reports/audio',
+          resourceType: 'video',
+          baseUrl
+        });
       } else {
-        try {
-          const result = await cloudinary.uploader.upload(file.path, {
-            folder: 'ecocollect/reports',
-            resource_type: 'image'
-          });
-          photoUrls.push(result.secure_url);
-        } catch (error) {
-          photoUrls.push(file.filename || file.path);
-        }
+        const photoUrl = await storeMediaFile(file, {
+          folder: 'covades/reports',
+          resourceType: 'image',
+          baseUrl
+        });
+        photoUrls.push(photoUrl);
       }
     }
   }
@@ -288,23 +297,45 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
   const report = await CitizenReport.findById(reportId);
 
   if (!report) {
-    throw new Error('Report not found');
+    const err = new Error('Signalement introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (report.assignedPME && report.assignedPME.toString() !== pmeId.toString()) {
-    throw new Error('Non autorisé : ce signalement n\'est pas assigné à votre PME');
+    const err = new Error('Non autorisé : ce signalement n\'est pas assigné à votre PME');
+    err.statusCode = 403;
+    throw err;
   }
 
   const validStatuses = ['reçu', 'acceptée', 'en_route', 'collectée', 'livrée_ztt', 'rejetée'];
   if (!validStatuses.includes(status)) {
-    throw new Error('Statut invalide');
+    const err = new Error('Statut invalide');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Vérification de la machine à états (hors mise à jour idempotente du même statut)
+  if (report.status !== status) {
+    const allowedNext = PME_ALLOWED_TRANSITIONS[report.status] || [];
+    if (!allowedNext.includes(status)) {
+      const err = new Error(`Transition de statut invalide : "${report.status}" -> "${status}"`);
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  // Si le signalement était non assigné et que la PME l'accepte ou le prend en charge
+  if (!report.assignedPME) {
+    report.assignedPME = pmeId;
+    report.isUnassignedPME = false;
   }
 
   report.status = status;
-  
+
   if (status === 'collectée') {
     report.collectionDate = new Date();
-    report.collectionNotes = notes;
+    if (notes) report.collectionNotes = notes;
   }
 
   if (status === 'livrée_ztt') {
@@ -324,6 +355,35 @@ exports.updateReportStatus = async (reportId, pmeId, status, notes = null) => {
     `/citizen/reports/${report._id}`
   );
 
+  // Si livré en ZTT, prévenir les centres ZTT actifs de la commune (non bloquant)
+  if (status === 'livrée_ztt') {
+    try {
+      const commune = report.location?.commune ? report.location.commune.trim() : '';
+      const zttQuery = {
+        role: 'ztt',
+        isActive: true,
+        $or: [{ validationStatus: 'approved' }, { validationStatus: { $exists: false } }]
+      };
+      if (commune) {
+        zttQuery['location.commune'] = new RegExp(`^${escapeRegex(commune)}$`, 'i');
+      }
+      const ztts = await User.find(zttQuery).select('_id');
+      for (const zttUser of ztts) {
+        await createNotification(
+          zttUser._id,
+          'collection_scheduled',
+          'Nouvel arrivage de déchets livré en ZTT',
+          `Une PME vient de livrer un lot (${report.category}) à ${report.location?.address || commune || 'votre zone'}.`,
+          { type: 'report', id: report._id },
+          'high',
+          '/dashboard-ztt'
+        );
+      }
+    } catch (zttNotifErr) {
+      console.warn('⚠️ [report.service] Notification ZTT ignorée :', zttNotifErr.message);
+    }
+  }
+
   return report;
 };
 
@@ -333,15 +393,39 @@ exports.assignCollector = async (reportId, pmeId, collectorId) => {
   const pme = await User.findById(pmeId);
 
   if (!report) {
-    throw new Error('Report not found');
+    const err = new Error('Signalement introuvable');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (!pme) {
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (report.assignedPME && report.assignedPME.toString() !== pmeId.toString()) {
-    throw new Error('Non autorisé');
+    const err = new Error('Non autorisé');
+    err.statusCode = 403;
+    throw err;
   }
 
-  if (!pme.pmeInfo.collectors.includes(collectorId)) {
-    throw new Error('Le collecteur n\'appartient pas à cette PME');
+  const collectors = pme.pmeInfo?.collectors || [];
+  if (!collectors.some(c => c.toString() === collectorId.toString())) {
+    const err = new Error('Le collecteur n\'appartient pas à cette PME');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!['reçu', 'acceptée', 'en_route'].includes(report.status)) {
+    const err = new Error(`Impossible d'assigner un collecteur pour un signalement au statut "${report.status}"`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!report.assignedPME) {
+    report.assignedPME = pmeId;
+    report.isUnassignedPME = false;
   }
 
   report.assignedCollector = collectorId;
@@ -361,9 +445,24 @@ exports.assignCollector = async (reportId, pmeId, collectorId) => {
   return report;
 };
 
-// Obtenir les signalements assignés à une PME
+// Obtenir les signalements assignés à une PME (et ceux de sa zone / commune)
 exports.getPMEReports = async (pmeId, filters = {}) => {
-  const query = { assignedPME: pmeId };
+  const pme = await User.findById(pmeId);
+  const orConditions = [{ assignedPME: pmeId }];
+
+  if (pme?.pmeInfo?.zone) {
+    orConditions.push({ assignedZone: pme.pmeInfo.zone });
+  }
+
+  if (pme?.location?.commune) {
+    const escapedCommune = escapeRegex(pme.location.commune.trim());
+    orConditions.push({
+      assignedPME: null,
+      'location.commune': new RegExp(`^${escapedCommune}$`, 'i')
+    });
+  }
+
+  const query = { $or: orConditions };
   
   if (filters.status) {
     query.status = filters.status;

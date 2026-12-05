@@ -37,7 +37,8 @@ exports.verifyPayment = async (req, res, next) => {
     const { transactionId } = req.body;
     const result = await paymentService.verifyPayment(
       req.params.id,
-      transactionId
+      transactionId,
+      req.user.id
     );
     res.status(200).json({
       success: true,

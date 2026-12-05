@@ -8,6 +8,11 @@ const path = require('path');
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+// Fail fast if the JWT secret is missing: never fall back to a hardcoded secret.
+if (!process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET must be defined in environment variables (.env). See DEMARRAGE.md.');
+}
+
 // Sur certains postes Windows, Node utilise 127.0.0.1 comme DNS et ne peut pas
 // résoudre les enregistrements SRV de MongoDB Atlas (mongodb+srv://).
 const dns = require('dns');
@@ -28,6 +33,9 @@ const mairieRoutes = require('./routes/mairie.routes');
 const adminRoutes = require('./routes/admin.routes');
 const paymentRoutes = require('./routes/payment.routes');
 const abonnementRoutes = require('./routes/abonnement.routes');
+const orderRoutes = require('./routes/order.routes');
+const messageRoutes = require('./routes/message.routes');
+const contactRoutes = require('./routes/contact.routes');
 
 // Import error handler
 const { errorHandler } = require('./middleware/errorHandler.middleware');
@@ -35,7 +43,9 @@ const { errorHandler } = require('./middleware/errorHandler.middleware');
 const app = express();
 
 // Security middleware
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 
 const allowedOrigins = [
   'http://localhost:3000',
@@ -73,8 +83,8 @@ mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/ecocollec
   useNewUrlParser: true,
   useUnifiedTopology: true,
 })
-.then(() => console.log('✅ MongoDB connected successfully'))
-.catch((err) => console.error('❌ MongoDB connection error:', err));
+  .then(() => console.log('✅ MongoDB connected successfully'))
+  .catch((err) => console.error('❌ MongoDB connection error:', err));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -89,6 +99,9 @@ app.use('/api/mairie', mairieRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/abonnements', abonnementRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/contact', contactRoutes);
 
 // Root
 app.get('/', (req, res) => {

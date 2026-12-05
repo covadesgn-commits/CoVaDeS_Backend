@@ -1,14 +1,49 @@
 const mairieService = require('../services/mairie.service');
 
+function getEffectiveCommune(req) {
+  if (req.user && req.user.role === 'admin') {
+    return req.query.commune || null;
+  }
+  return req.user?.mairieInfo?.commune || req.user?.location?.commune || req.query.commune || null;
+}
+
+function parseValidationBody(body = {}) {
+  const rawFlag = body.approved !== undefined ? body.approved : body.isValidated;
+  if (rawFlag === undefined || rawFlag === null) {
+    const err = new Error('Le champ booléen "approved" (ou "isValidated") est requis');
+    err.statusCode = 400;
+    throw err;
+  }
+  const isApproved = rawFlag === true || rawFlag === 'true';
+  const reason = body.reason || body.validationNotes || '';
+  return { isApproved, reason };
+}
+
 // @desc    Get map data
 // @route   GET /api/mairie/map
 // @access  Private (Mairie)
 exports.getMapData = async (req, res, next) => {
   try {
-    const data = await mairieService.getMapData(req.query.commune);
+    const data = await mairieService.getMapData(getEffectiveCommune(req));
     res.status(200).json({
       success: true,
       data
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get normalized map markers for Flutter
+// @route   GET /api/mairie/map-markers
+// @access  Private (Mairie)
+exports.getMapMarkers = async (req, res, next) => {
+  try {
+    const markers = await mairieService.getMapMarkers(getEffectiveCommune(req));
+    res.status(200).json({
+      success: true,
+      count: markers.length,
+      data: markers
     });
   } catch (error) {
     next(error);
@@ -20,8 +55,7 @@ exports.getMapData = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getStatistics = async (req, res, next) => {
   try {
-    const commune = req.query.commune || req.user.location?.commune || req.user.mairieInfo?.commune;
-    const stats = await mairieService.getStatistics(commune);
+    const stats = await mairieService.getStatistics(getEffectiveCommune(req));
     res.status(200).json({
       success: true,
       data: stats
@@ -36,8 +70,7 @@ exports.getStatistics = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getReports = async (req, res, next) => {
   try {
-    const commune = req.query.commune || req.user.location?.commune || req.user.mairieInfo?.commune;
-    const reports = await mairieService.getReportsInCommune(commune, req.user.id);
+    const reports = await mairieService.getReportsInCommune(getEffectiveCommune(req), req.user.id || req.user._id);
     res.status(200).json({
       success: true,
       count: reports.length,
@@ -53,7 +86,7 @@ exports.getReports = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getUncoveredZones = async (req, res, next) => {
   try {
-    const zones = await mairieService.getUncoveredZones();
+    const zones = await mairieService.getUncoveredZones(getEffectiveCommune(req));
     res.status(200).json({
       success: true,
       count: zones.length,
@@ -69,7 +102,7 @@ exports.getUncoveredZones = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.generatePDFReport = async (req, res, next) => {
   try {
-    await mairieService.generatePDFReport(req.query.commune, res);
+    await mairieService.generatePDFReport(getEffectiveCommune(req), res);
   } catch (error) {
     next(error);
   }
@@ -80,7 +113,7 @@ exports.generatePDFReport = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getReportsByZone = async (req, res, next) => {
   try {
-    const reports = await mairieService.getReportsByZone(req.params.id);
+    const reports = await mairieService.getReportsByZone(req.params.id, req.user);
     res.status(200).json({
       success: true,
       count: reports.length,
@@ -96,8 +129,7 @@ exports.getReportsByZone = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getPmes = async (req, res, next) => {
   try {
-    const commune = req.user.mairieInfo?.commune || req.user.location?.commune || req.query.commune;
-    const pmes = await mairieService.getPmesInCommune(commune, req.query.status);
+    const pmes = await mairieService.getPmesInCommune(getEffectiveCommune(req), req.query.status);
     res.status(200).json({
       success: true,
       count: pmes.length,
@@ -113,16 +145,16 @@ exports.getPmes = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.validatePme = async (req, res, next) => {
   try {
-    const { approved, reason } = req.body;
+    const { isApproved, reason } = parseValidationBody(req.body);
     const pme = await mairieService.validatePme(
       req.params.id,
-      approved === true || approved === 'true',
+      isApproved,
       reason,
       req.user
     );
     res.status(200).json({
       success: true,
-      message: approved ? 'PME validée avec succès' : 'PME refusée',
+      message: isApproved ? 'PME validée avec succès' : 'PME refusée',
       data: pme
     });
   } catch (error) {
@@ -158,8 +190,7 @@ exports.assignZoneToPme = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.getZtts = async (req, res, next) => {
   try {
-    const commune = req.user.mairieInfo?.commune || req.user.location?.commune || req.query.commune;
-    const ztts = await mairieService.getZttsInCommune(commune, req.query.status);
+    const ztts = await mairieService.getZttsInCommune(getEffectiveCommune(req), req.query.status);
     res.status(200).json({
       success: true,
       count: ztts.length,
@@ -175,16 +206,16 @@ exports.getZtts = async (req, res, next) => {
 // @access  Private (Mairie)
 exports.validateZtt = async (req, res, next) => {
   try {
-    const { approved, reason } = req.body;
+    const { isApproved, reason } = parseValidationBody(req.body);
     const ztt = await mairieService.validateZtt(
       req.params.id,
-      approved === true || approved === 'true',
+      isApproved,
       reason,
       req.user
     );
     res.status(200).json({
       success: true,
-      message: approved ? 'Centre ZTT validé avec succès' : 'Centre ZTT refusé',
+      message: isApproved ? 'Centre ZTT validé avec succès' : 'Centre ZTT refusé',
       data: ztt
     });
   } catch (error) {

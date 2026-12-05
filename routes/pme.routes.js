@@ -1,145 +1,62 @@
 const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middleware/auth.middleware');
-const User = require('../models/User.model');
-
-const Abonnement = require('../models/Abonnement.model');
-const Prestation = require('../models/Prestation.model');
+const pmeController = require('../controllers/pme.controller');
 const abonnementController = require('../controllers/abonnement.controller');
+const { addCollectorValidation, validate } = require('../utils/validation');
 
-// @desc    Obtenir les détails publics d'une PME (accessible à tout utilisateur authentifié)
-// @route   GET /api/pme/:id
-router.get('/:id', protect, async (req, res, next) => {
-  try {
-    const pme = await User.findOne({ _id: req.params.id, role: 'pme' })
-      .select('name phone email location pmeInfo isActive validationStatus')
-      .populate('pmeInfo.zone');
-    if (!pme) {
-      return res.status(404).json({ success: false, message: 'PME non trouvée' });
-    }
-    res.status(200).json({
-      success: true,
-      data: {
-        id: pme._id,
-        _id: pme._id,
-        name: pme.pmeInfo?.businessName || pme.name,
-        businessName: pme.pmeInfo?.businessName || pme.name,
-        phone: pme.phone,
-        email: pme.email || '',
-        location: pme.location,
-        pmeInfo: pme.pmeInfo,
-        monthlyPrice: 30000
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+// Toutes les routes PME nécessitent l'authentification
+router.use(protect);
 
-// Toutes les autres routes requièrent le rôle PME
-router.use(authorize('pme'));
+// ========================================================
+// ROUTES OPÉRATIONNELLES PME (Réservées au rôle PME)
+// IMPORTANT : Les routes nommées DOIVENT être déclarées
+// avant les routes paramétrées (/:id) pour éviter le routage accidentel.
+// ========================================================
 
-// @desc    Prestations reçues par la PME
-// @route   GET /api/pme/prestations
-router.get('/prestations', abonnementController.getPmePrestations);
-router.put('/prestations/:id/status', abonnementController.updatePrestationStatus);
-
-// @desc    Get PME dashboard data
+// @desc    Obtenir les données complètes du tableau de bord PME
 // @route   GET /api/pme/dashboard
-router.get('/dashboard', async (req, res, next) => {
-  try {
-    const CitizenReport = require('../models/CitizenReport.model');
-    
-    const totalReports = await CitizenReport.countDocuments({ assignedPME: req.user.id });
-    const pendingReports = await CitizenReport.countDocuments({ 
-      assignedPME: req.user.id, 
-      status: 'reçu' 
-    });
-    const inProgressReports = await CitizenReport.countDocuments({ 
-      assignedPME: req.user.id, 
-      status: { $in: ['acceptée', 'en_route'] } 
-    });
-    const completedReports = await CitizenReport.countDocuments({ 
-      assignedPME: req.user.id, 
-      status: { $in: ['collectée', 'livrée_ztt'] } 
-    });
-    const totalSubscribers = await Abonnement.countDocuments({
-      pme: req.user.id,
-      status: 'active'
-    });
-    const totalPrestations = await Prestation.countDocuments({
-      pme: req.user.id
-    });
+router.get('/dashboard', authorize('pme'), pmeController.getDashboard);
 
-    const pme = await User.findById(req.user.id)
-      .populate('pmeInfo.zone')
-      .populate('pmeInfo.collectors');
+// @desc    Obtenir les statistiques financières et de collecte
+// @route   GET /api/pme/stats
+router.get('/stats', authorize('pme'), pmeController.getStats);
 
-    res.status(200).json({
-      success: true,
-      data: {
-        stats: {
-          totalReports,
-          pendingReports,
-          inProgressReports,
-          completedReports,
-          totalSubscribers,
-          totalPrestations
-        },
-        pme
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+// @desc    Obtenir la liste des citoyens abonnés à la PME
+// @route   GET /api/pme/clients
+router.get('/clients', authorize('pme'), pmeController.getClients);
 
-// @desc    Get PME collectors
+// @desc    Obtenir l'historique des paiements / abonnements perçus
+// @route   GET /api/pme/payments
+router.get('/payments', authorize('pme'), pmeController.getPaymentHistory);
+
+// @desc    Mettre à jour le profil de la structure PME
+// @route   PUT /api/pme/profile
+router.put('/profile', authorize('pme'), pmeController.updateProfile);
+
+// @desc    Prestations événementielles reçues par la PME
+// @route   GET /api/pme/prestations
+router.get('/prestations', authorize('pme'), abonnementController.getPmePrestations);
+
+// @desc    Mettre à jour le statut d'une prestation
+// @route   PUT /api/pme/prestations/:id/status
+router.put('/prestations/:id/status', authorize('pme'), abonnementController.updatePrestationStatus);
+
+// @desc    Collecteurs assignés à la PME
 // @route   GET /api/pme/collectors
-router.get('/collectors', async (req, res, next) => {
-  try {
-    const pme = await User.findById(req.user.id).populate('pmeInfo.collectors');
-    res.status(200).json({
-      success: true,
-      data: pme.pmeInfo.collectors || []
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+router.get('/collectors', authorize('pme'), pmeController.getCollectors);
 
-// @desc    Add collector to PME
+// @desc    Ajouter un collecteur
 // @route   POST /api/pme/collectors
-router.post('/collectors', async (req, res, next) => {
-  try {
-    const { collectorId } = req.body;
-    const collector = await User.findById(collectorId);
+router.post('/collectors', authorize('pme'), addCollectorValidation, validate, pmeController.addCollector);
 
-    if (!collector || collector.role !== 'pme') {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid collector'
-      });
-    }
+// ========================================================
+// ROUTE PARAMÉTRÉE PUBLIQUE (Accessible aux citoyens authentifiés)
+// Doit impérativement être en dernière position !
+// ========================================================
 
-    const pme = await User.findById(req.user.id);
-    if (!pme.pmeInfo) {
-      pme.pmeInfo = { collectors: [] };
-    }
-
-    if (!pme.pmeInfo.collectors.includes(collectorId)) {
-      pme.pmeInfo.collectors.push(collectorId);
-      await pme.save();
-    }
-
-    res.status(200).json({
-      success: true,
-      data: pme.pmeInfo.collectors
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+// @desc    Obtenir les détails publics d'une PME (pour souscription citoyen)
+// @route   GET /api/pme/:id
+router.get('/:id', pmeController.getPmeById);
 
 module.exports = router;
-

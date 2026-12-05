@@ -1,6 +1,18 @@
+const mongoose = require('mongoose');
 const Notification = require('../models/Notification.model');
 const { sendNotification } = require('./sms');
 const pushNotificationService = require('./pushNotification.service');
+
+const ENTITY_MODEL_MAP = {
+  report: 'CitizenReport',
+  material: 'MaterialAvailable',
+  product: 'FactoryProduct',
+  payment: 'Payment',
+  user: 'User',
+  subscription: 'Abonnement',
+  prestation: 'Prestation',
+  order: 'Order'
+};
 
 // Create notification
 exports.createNotification = async (userId, type, title, message, relatedEntity = null, priority = 'medium', actionUrl = null, metadata = null) => {
@@ -43,6 +55,10 @@ exports.createNotification = async (userId, type, title, message, relatedEntity 
 // Mark notification as read
 exports.markAsRead = async (notificationId, userId) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+      return null;
+    }
+
     const notification = await Notification.findOne({
       _id: notificationId,
       user: userId
@@ -61,7 +77,7 @@ exports.markAsRead = async (notificationId, userId) => {
   }
 };
 
-// Get user notifications
+// Get user notifications (with safe entity hydration avoiding refPath crashes)
 exports.getUserNotifications = async (userId, limit = 20, unreadOnly = false) => {
   try {
     const query = { user: userId };
@@ -72,13 +88,73 @@ exports.getUserNotifications = async (userId, limit = 20, unreadOnly = false) =>
     const notifications = await Notification.find(query)
       .sort({ createdAt: -1 })
       .limit(limit)
-      .populate('relatedEntity.id');
+      .lean();
 
-    return notifications;
+    // Hydrate relatedEntity.id safely per registered Mongoose model
+    const idsByModel = {};
+    for (const notif of notifications) {
+      const entityType = notif.relatedEntity?.type;
+      const entityId = notif.relatedEntity?.id;
+      const modelName = ENTITY_MODEL_MAP[entityType];
+      if (modelName && entityId && mongoose.Types.ObjectId.isValid(entityId)) {
+        if (!idsByModel[modelName]) idsByModel[modelName] = new Set();
+        idsByModel[modelName].add(entityId.toString());
+      }
+    }
+
+    const entityDocsByKey = {};
+    await Promise.all(
+      Object.entries(idsByModel).map(async ([modelName, idSet]) => {
+        try {
+          const Model = mongoose.model(modelName);
+          const projection = modelName === 'User' ? '-password -otp' : undefined;
+          const docs = await Model.find({ _id: { $in: Array.from(idSet) } })
+            .select(projection)
+            .lean();
+          for (const doc of docs) {
+            entityDocsByKey[`${modelName}:${doc._id.toString()}`] = doc;
+          }
+        } catch (popErr) {
+          console.warn(`⚠️ [notifications.js] Populate ignoré pour ${modelName}:`, popErr.message);
+        }
+      })
+    );
+
+    return notifications.map((notif) => {
+      const entityType = notif.relatedEntity?.type;
+      const entityId = notif.relatedEntity?.id;
+      const modelName = ENTITY_MODEL_MAP[entityType];
+      if (modelName && entityId) {
+        const hydrated = entityDocsByKey[`${modelName}:${entityId.toString()}`];
+        if (hydrated) {
+          notif.relatedEntity = {
+            ...notif.relatedEntity,
+            id: hydrated
+          };
+        }
+      }
+      return notif;
+    });
   } catch (error) {
     console.error('Error fetching notifications:', error);
     return [];
   }
+};
+
+// Delete a single notification owned by user
+exports.deleteNotification = async (notificationId, userId) => {
+  if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+    return null;
+  }
+  return await Notification.findOneAndDelete({
+    _id: notificationId,
+    user: userId
+  });
+};
+
+// Delete all notifications for a user
+exports.deleteAllNotifications = async (userId) => {
+  return await Notification.deleteMany({ user: userId });
 };
 
 // Send notification to multiple users

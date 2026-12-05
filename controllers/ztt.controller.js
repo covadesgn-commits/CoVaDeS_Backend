@@ -73,6 +73,54 @@ exports.getAvailableMaterials = async (req, res, next) => {
   }
 };
 
+// @desc    Direct sorting submission (Flutter ZTT flow)
+// @route   POST /api/ztt/sort
+// @access  Private (ZTT)
+exports.submitDirectSorting = async (req, res, next) => {
+  try {
+    const result = await zttService.submitDirectSorting(req.user.id, req.body);
+    res.status(201).json({
+      success: true,
+      message: 'Opération de tri enregistrée avec succès',
+      data: result
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get pending deliveries (reports with status livrée_ztt)
+// @route   GET /api/ztt/deliveries
+// @access  Private (ZTT)
+exports.getPendingDeliveries = async (req, res, next) => {
+  try {
+    const reports = await zttService.getPendingDeliveries(req.user.id);
+    res.status(200).json({
+      success: true,
+      count: reports.length,
+      data: reports
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get active factories for ZTT dispatch
+// @route   GET /api/ztt/factories
+// @access  Private (ZTT)
+exports.getFactories = async (req, res, next) => {
+  try {
+    const factories = await zttService.getActiveFactories();
+    res.status(200).json({
+      success: true,
+      count: factories.length,
+      data: factories
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get ZTT statistics
 // @route   GET /api/ztt/stats
 // @access  Private (ZTT)

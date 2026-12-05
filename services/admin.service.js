@@ -32,18 +32,69 @@ exports.getUserById = async (userId) => {
   return user;
 };
 
+const ADMIN_ALLOWED_USER_FIELDS = [
+  'name',
+  'email',
+  'phone',
+  'role',
+  'location',
+  'isActive',
+  'validationStatus',
+  'rejectionReason',
+  'pmeInfo',
+  'zttInfo',
+  'factoryInfo',
+  'mairieInfo',
+  'avatar',
+  'password'
+];
+const VALID_ROLES = ['citizen', 'pme', 'ztt', 'factory', 'mairie', 'marketplace', 'admin'];
+
 exports.updateUser = async (userId, updateData) => {
-  const user = await User.findByIdAndUpdate(
-    userId,
-    { $set: updateData },
-    { new: true, runValidators: true }
-  ).select('-password');
+  const user = await User.findById(userId);
 
   if (!user) {
     throw new Error('User not found');
   }
 
-  return user;
+  if (updateData.role !== undefined) {
+    const cleanRole = String(updateData.role).toLowerCase().trim();
+    if (!VALID_ROLES.includes(cleanRole)) {
+      const err = new Error('Rôle invalide');
+      err.statusCode = 400;
+      throw err;
+    }
+    user.role = cleanRole;
+  }
+
+  for (const field of ADMIN_ALLOWED_USER_FIELDS) {
+    if (field === 'role' || updateData[field] === undefined) continue;
+    if (field === 'password') {
+      if (String(updateData.password).length < 6) {
+        const err = new Error('Le mot de passe doit contenir au moins 6 caractères');
+        err.statusCode = 400;
+        throw err;
+      }
+      user.password = updateData.password;
+    } else if (field === 'email') {
+      user.email = updateData.email ? String(updateData.email).trim().toLowerCase() : undefined;
+    } else {
+      user[field] = updateData[field];
+    }
+  }
+
+  if (updateData.validationStatus !== undefined) {
+    if (user.role === 'pme' && user.pmeInfo) {
+      user.pmeInfo.validationStatus = updateData.validationStatus;
+    }
+    if (user.role === 'ztt' && user.zttInfo) {
+      user.zttInfo.validationStatus = updateData.validationStatus;
+    }
+  }
+
+  await user.save();
+
+  return await User.findById(userId).select('-password -otp');
 };
 
 exports.deleteUser = async (userId) => {

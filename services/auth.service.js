@@ -2,9 +2,28 @@ const User = require('../models/User.model');
 const { generateOTP, getOTPExpiry, verifyOTP } = require('../utils/otp');
 const { sendOTP } = require('../utils/sms');
 const { createNotification } = require('../utils/notifications');
+const { buildPhoneQuery } = require('../utils/phone');
+
+const PUBLIC_REGISTER_ROLES = ['citizen', 'pme', 'ztt', 'factory', 'mairie'];
 
 function escapeRegex(text) {
   return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+}
+
+function normalizeLocation(userData) {
+  const rawLoc = (userData.location && typeof userData.location === 'object')
+    ? { ...userData.location }
+    : {};
+
+  if (!Array.isArray(rawLoc.coordinates) || rawLoc.coordinates.length !== 2) {
+    const lat = parseFloat(userData.location_coordinates_lat ?? userData.latitude);
+    const lng = parseFloat(userData.location_coordinates_lng ?? userData.longitude);
+    if (!isNaN(lat) && !isNaN(lng)) {
+      rawLoc.type = 'Point';
+      rawLoc.coordinates = [lng, lat];
+    }
+  }
+  return rawLoc;
 }
 
 // Register user
@@ -15,7 +34,6 @@ exports.register = async (userData) => {
     email,
     role,
     password,
-    location,
     pmeInfo = {},
     zttInfo = {},
     factoryInfo = {},
@@ -27,16 +45,35 @@ exports.register = async (userData) => {
     factoryName
   } = userData;
 
-  // Check if user exists
-  const existingUser = await User.findOne({ phone });
-  if (existingUser) {
-    throw new Error('Un utilisateur avec ce numéro de téléphone existe déjà');
-  }
-
   let cleanRole = (role || 'citizen').toLowerCase().trim();
   if (cleanRole === 'usine') cleanRole = 'factory';
   if (cleanRole === 'citoyen') cleanRole = 'citizen';
 
+  if (!PUBLIC_REGISTER_ROLES.includes(cleanRole)) {
+    const err = new Error('Rôle non autorisé pour l\'inscription publique');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  // Check if user exists by phone (including +224 variants)
+  const existingPhoneUser = await User.findOne(buildPhoneQuery(phone));
+  if (existingPhoneUser) {
+    const err = new Error('Un utilisateur avec ce numéro de téléphone existe déjà');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const normalizedEmail = email ? String(email).trim().toLowerCase() : undefined;
+  if (normalizedEmail) {
+    const existingEmailUser = await User.findOne({ email: normalizedEmail });
+    if (existingEmailUser) {
+      const err = new Error('Un utilisateur avec cette adresse email existe déjà');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  const location = normalizeLocation(userData);
   const isStructureNeedingValidation = cleanRole === 'pme' || cleanRole === 'ztt';
   const validationStatus = isStructureNeedingValidation ? 'pending' : 'approved';
   const isActive = !isStructureNeedingValidation; // Les PME et ZTT restent inactives en attente de validation
@@ -74,8 +111,8 @@ exports.register = async (userData) => {
   // Create user
   const user = await User.create({
     name,
-    phone,
-    email: email ? email.trim().toLowerCase() : undefined,
+    phone: String(phone).trim(),
+    email: normalizedEmail,
     role: cleanRole,
     password: password || undefined,
     location,
@@ -84,7 +121,10 @@ exports.register = async (userData) => {
     pmeInfo: finalPmeInfo,
     zttInfo: finalZttInfo,
     factoryInfo: finalFactoryInfo,
-    mairieInfo: cleanRole === 'mairie' ? mairieInfo : undefined,
+    mairieInfo: cleanRole === 'mairie' ? {
+      commune: mairieInfo.commune || location?.commune || '',
+      department: mairieInfo.department || ''
+    } : undefined,
     otp: {
       code: otp,
       expiresAt: otpExpiry
@@ -114,11 +154,11 @@ exports.register = async (userData) => {
         user.assignedMairie = mairies[0]._id;
         await user.save();
 
-        const structureTypeLabel = role === 'pme' ? 'PME de collecte' : 'centre de tri ZTT';
-        const notifType = role === 'pme' ? 'pme_registration' : 'ztt_registration';
+        const structureTypeLabel = cleanRole === 'pme' ? 'PME de collecte' : 'centre de tri ZTT';
+        const notifType = cleanRole === 'pme' ? 'pme_registration' : 'ztt_registration';
         const notifTitle = 'Nouvelle inscription en attente de validation';
         const notifMessage = `Une nouvelle ${structureTypeLabel} vient de s'inscrire dans votre localité : "${name}".\nLocalité : ${commune || 'Non renseignée'}.\nStatut : En attente de validation.`;
-        const actionUrl = role === 'pme' ? '/mairie/pmes' : '/mairie/ztts';
+        const actionUrl = cleanRole === 'pme' ? '/mairie/pmes' : '/mairie/ztts';
 
         for (const mairieUser of mairies) {
           await createNotification(
@@ -132,11 +172,11 @@ exports.register = async (userData) => {
             {
               structureId: user._id.toString(),
               structureName: name,
-              structureRole: role,
+              structureRole: cleanRole,
               commune,
               quartier: location?.quartier || '',
               phone,
-              email: email || '',
+              email: normalizedEmail || '',
               createdAt: user.createdAt,
               validationStatus: 'pending'
             }
@@ -155,11 +195,11 @@ exports.register = async (userData) => {
             adminUser._id,
             'system_alert',
             'Anomalie inscription : Mairie introuvable',
-            `La structure "${name}" (${role.toUpperCase()}) s'est inscrite dans la localité "${commune || 'Inconnue'}", mais aucune mairie n'y est enregistrée.`,
+            `La structure "${name}" (${cleanRole.toUpperCase()}) s'est inscrite dans la localité "${commune || 'Inconnue'}", mais aucune mairie n'y est enregistrée.`,
             { type: 'user', id: user._id },
             'medium',
             '/admin/users',
-            { structureId: user._id.toString(), commune, role }
+            { structureId: user._id.toString(), commune, role: cleanRole }
           );
         }
       }
@@ -188,7 +228,7 @@ exports.register = async (userData) => {
 
 // Verify OTP
 exports.verifyOTP = async (phone, otpCode) => {
-  const user = await User.findOne({ phone });
+  const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
     throw new Error('User not found');
@@ -209,7 +249,26 @@ exports.verifyOTP = async (phone, otpCode) => {
   user.otp = undefined;
   await user.save();
 
-  // Generate token
+  if (!user.isActive) {
+    return {
+      user: {
+        id: user._id,
+        name: user.name,
+        phone: user.phone,
+        role: user.role,
+        isPhoneVerified: user.isPhoneVerified,
+        validationStatus: user.validationStatus,
+        isActive: user.isActive
+      },
+      token: null,
+      pendingValidation: true,
+      message: user.validationStatus === 'rejected'
+        ? 'Numéro vérifié, mais votre demande a été rejetée par la Mairie.'
+        : 'Numéro vérifié. Votre compte reste en attente de validation.'
+    };
+  }
+
+  // Generate token only for active accounts
   const token = user.generateToken();
 
   return {
@@ -226,7 +285,7 @@ exports.verifyOTP = async (phone, otpCode) => {
 
 // Resend OTP
 exports.resendOTP = async (phone) => {
-  const user = await User.findOne({ phone });
+  const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
     throw new Error('User not found');
@@ -241,7 +300,7 @@ exports.resendOTP = async (phone) => {
   };
   await user.save();
 
-  await sendOTP(phone, otp);
+  await sendOTP(user.phone, otp);
 
   return { message: 'OTP resent to your phone number' };
 };
@@ -256,7 +315,7 @@ exports.login = async (identifier, password) => {
   const isEmail = cleanId.includes('@');
   const query = isEmail
     ? { email: cleanId.toLowerCase() }
-    : { $or: [{ phone: cleanId }, { phone: cleanId.replace(/\s+/g, '') }] };
+    : buildPhoneQuery(cleanId);
 
   const user = await User.findOne(query).select('+password');
 
@@ -276,13 +335,22 @@ exports.login = async (identifier, password) => {
 
   if (!user.isActive) {
     if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'pending') {
-      throw new Error('Votre compte est en attente de validation par la Mairie de votre localité.');
+      const err = new Error('Votre compte est en attente de validation par la Mairie de votre localité.');
+      err.statusCode = 403;
+      err.code = 'PME_PENDING_VALIDATION';
+      throw err;
     }
     if ((user.role === 'pme' || user.role === 'ztt') && user.validationStatus === 'rejected') {
       const reason = user.rejectionReason ? ` Motif : ${user.rejectionReason}` : '';
-      throw new Error(`Votre demande d'inscription a été rejetée par la Mairie.${reason}`);
+      const err = new Error(`Votre demande d'inscription a été rejetée par la Mairie.${reason}`);
+      err.statusCode = 403;
+      err.code = 'PME_REJECTED';
+      throw err;
     }
-    throw new Error('Votre compte est désactivé. Veuillez contacter le support.');
+    const err = new Error('Votre compte est désactivé. Veuillez contacter le support.');
+    err.statusCode = 401;
+    err.code = 'ACCOUNT_DEACTIVATED';
+    throw err;
   }
 
   // Update last login
@@ -327,11 +395,17 @@ exports.updateProfile = async (userId, updateData) => {
     }
   });
 
+  // Support des champs PME
+  if (updateData.businessName) updates['pmeInfo.businessName'] = updateData.businessName.trim();
+  if (updateData.ifu) updates['pmeInfo.ifu'] = updateData.ifu.trim();
+  if (updateData.rccm) updates['pmeInfo.rccm'] = updateData.rccm.trim();
+  if (updateData.licenseNumber) updates['pmeInfo.licenseNumber'] = updateData.licenseNumber.trim();
+
   const user = await User.findByIdAndUpdate(
     userId,
     { $set: updates },
     { new: true, runValidators: true }
-  );
+  ).populate('pmeInfo.zone').populate('pmeInfo.collectors');
 
   if (!user) {
     throw new Error('User not found');

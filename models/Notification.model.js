@@ -40,11 +40,10 @@ const notificationSchema = new mongoose.Schema({
   relatedEntity: {
     type: {
       type: String,
-      enum: ['report', 'material', 'product', 'payment', 'user', 'subscription', 'prestation', 'other']
+      enum: ['report', 'material', 'product', 'payment', 'user', 'subscription', 'prestation', 'order', 'other']
     },
     id: {
-      type: mongoose.Schema.Types.ObjectId,
-      refPath: 'relatedEntity.type'
+      type: mongoose.Schema.Types.ObjectId
     }
   },
   isRead: {

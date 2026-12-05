@@ -1,6 +1,11 @@
 const User = require('../models/User.model');
 const Notification = require('../models/Notification.model');
-const { getUserNotifications, markAsRead } = require('../utils/notifications');
+const {
+  getUserNotifications,
+  markAsRead,
+  deleteNotification,
+  deleteAllNotifications
+} = require('../utils/notifications');
 
 // @desc    Get user profile
 // @route   GET /api/users/profile
@@ -107,6 +112,44 @@ exports.markAllNotificationsRead = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'All notifications marked as read'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete a single notification
+// @route   DELETE /api/users/notifications/:id
+// @access  Private
+exports.deleteNotification = async (req, res, next) => {
+  try {
+    const deleted = await deleteNotification(req.params.id, req.user.id);
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: 'Notification introuvable'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Notification supprimée'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete all user notifications
+// @route   DELETE /api/users/notifications
+// @access  Private
+exports.deleteAllNotifications = async (req, res, next) => {
+  try {
+    await deleteAllNotifications(req.user.id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Toutes les notifications ont été supprimées'
     });
   } catch (error) {
     next(error);

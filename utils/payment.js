@@ -1,16 +1,22 @@
 const axios = require('axios');
 const Payment = require('../models/Payment.model');
 
+function isSimulationEnabled() {
+  if (process.env.PAYMENT_MODE === 'simulation') return true;
+  if (process.env.PAYMENT_MODE === 'live') return false;
+  return process.env.NODE_ENV !== 'production';
+}
+
 // Payment abstraction layer
 class PaymentService {
   // Create payment
-  async createPayment(userId, amount, type, purpose, relatedEntity = null) {
+  async createPayment(userId, amount, type, purpose, relatedEntity = null, currency = 'GNF') {
     try {
       const payment = await Payment.create({
         user: userId,
         type,
         amount,
-        currency: 'XOF',
+        currency: currency || 'GNF',
         purpose,
         relatedEntity,
         status: 'pending'
@@ -20,7 +26,7 @@ class PaymentService {
       let result;
       if (type === 'orange_money') {
         result = await this.processOrangeMoney(payment);
-      } else if (type === 'mtn_momo') {
+      } else if (type === 'mtn_momo' || type === 'momo') {
         result = await this.processMTNMoMo(payment);
       } else {
         result = { success: true, message: 'Payment created' };
@@ -35,31 +41,45 @@ class PaymentService {
   // Process Orange Money payment
   async processOrangeMoney(payment) {
     try {
-      // Placeholder for Orange Money API integration
-      // Replace with actual Orange Money API calls
-      const response = await axios.post(
-        `${process.env.ORANGE_MONEY_API_URL}/payment`,
-        {
-          amount: payment.amount,
-          currency: payment.currency,
-          orderId: payment._id.toString(),
-          // Add other required Orange Money parameters
-        },
-        {
-          headers: {
-            'Authorization': `Bearer ${process.env.ORANGE_MONEY_MERCHANT_KEY}`,
-            'Content-Type': 'application/json'
+      const hasConfig = Boolean(process.env.ORANGE_MONEY_API_URL && process.env.ORANGE_MONEY_MERCHANT_KEY);
+      let response;
+
+      if (hasConfig) {
+        try {
+          response = await axios.post(
+            `${process.env.ORANGE_MONEY_API_URL}/payment`,
+            {
+              amount: payment.amount,
+              currency: payment.currency,
+              orderId: payment._id.toString()
+            },
+            {
+              headers: {
+                'Authorization': `Bearer ${process.env.ORANGE_MONEY_MERCHANT_KEY}`,
+                'Content-Type': 'application/json'
+              },
+              timeout: 15000
+            }
+          );
+        } catch (apiErr) {
+          if (!isSimulationEnabled()) {
+            throw apiErr;
           }
         }
-      ).catch(() => {
-        // Fallback for development
-        return {
+      }
+
+      if (!response) {
+        if (!isSimulationEnabled()) {
+          throw new Error('Orange Money API non configurée ou indisponible en production');
+        }
+        response = {
           data: {
-            transactionId: `OM_${Date.now()}`,
-            status: 'pending'
+            transactionId: `OM_SIM_${Date.now()}`,
+            status: 'pending',
+            simulated: true
           }
         };
-      });
+      }
 
       // Update payment with provider response
       payment.providerTransactionId = response.data.transactionId;
@@ -69,6 +89,7 @@ class PaymentService {
       return {
         success: true,
         transactionId: response.data.transactionId,
+        simulated: Boolean(response.data.simulated),
         message: 'Orange Money payment initiated'
       };
     } catch (error) {
@@ -82,39 +103,59 @@ class PaymentService {
   // Process MTN Mobile Money payment
   async processMTNMoMo(payment) {
     try {
-      // Placeholder for MTN MoMo API integration
-      // Replace with actual MTN MoMo API calls
-      const response = await axios.post(
-        `${process.env.MTN_MOMO_API_URL}/collection/v1_0/requesttopay`,
-        {
-          amount: payment.amount.toString(),
-          currency: payment.currency,
-          externalId: payment._id.toString(),
-          payer: {
-            partyIdType: 'MSISDN',
-            partyId: payment.phoneNumber
-          },
-          payerMessage: 'EcoCollect payment',
-          payeeNote: `Payment for ${payment.purpose}`
-        },
-        {
-          headers: {
-            'X-Target-Environment': 'sandbox',
-            'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY,
-            'Authorization': `Bearer ${await this.getMTNMoMoToken()}`,
-            'X-Reference-Id': payment._id.toString(),
-            'Content-Type': 'application/json'
+      const hasConfig = Boolean(
+        process.env.MTN_MOMO_API_URL &&
+        process.env.MTN_MOMO_SUBSCRIPTION_KEY &&
+        process.env.MTN_MOMO_USER_ID &&
+        process.env.MTN_MOMO_API_KEY
+      );
+      let response;
+
+      if (hasConfig) {
+        try {
+          response = await axios.post(
+            `${process.env.MTN_MOMO_API_URL}/collection/v1_0/requesttopay`,
+            {
+              amount: payment.amount.toString(),
+              currency: payment.currency,
+              externalId: payment._id.toString(),
+              payer: {
+                partyIdType: 'MSISDN',
+                partyId: payment.phoneNumber
+              },
+              payerMessage: 'CoVaDeS payment',
+              payeeNote: `Payment for ${payment.purpose}`
+            },
+            {
+              headers: {
+                'X-Target-Environment': process.env.MTN_MOMO_ENV || 'sandbox',
+                'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY,
+                'Authorization': `Bearer ${await this.getMTNMoMoToken()}`,
+                'X-Reference-Id': payment._id.toString(),
+                'Content-Type': 'application/json'
+              },
+              timeout: 15000
+            }
+          );
+        } catch (apiErr) {
+          if (!isSimulationEnabled()) {
+            throw apiErr;
           }
         }
-      ).catch(() => {
-        // Fallback for development
-        return {
+      }
+
+      if (!response) {
+        if (!isSimulationEnabled()) {
+          throw new Error('MTN MoMo API non configurée ou indisponible en production');
+        }
+        response = {
           data: {
-            transactionId: `MTN_${Date.now()}`,
-            status: 'pending'
+            transactionId: `MTN_SIM_${Date.now()}`,
+            status: 'pending',
+            simulated: true
           }
         };
-      });
+      }
 
       payment.providerTransactionId = response.data.transactionId || payment._id.toString();
       payment.providerResponse = response.data;
@@ -123,6 +164,7 @@ class PaymentService {
       return {
         success: true,
         transactionId: payment.providerTransactionId,
+        simulated: Boolean(response.data.simulated),
         message: 'MTN MoMo payment initiated'
       };
     } catch (error) {
@@ -135,111 +177,147 @@ class PaymentService {
 
   // Get MTN MoMo access token
   async getMTNMoMoToken() {
-    try {
-      const response = await axios.post(
-        `${process.env.MTN_MOMO_API_URL}/collection/token/`,
-        {},
-        {
-          headers: {
-            'Authorization': `Basic ${Buffer.from(`${process.env.MTN_MOMO_USER_ID}:${process.env.MTN_MOMO_API_KEY}`).toString('base64')}`,
-            'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY
-          }
-        }
-      );
-      return response.data.access_token;
-    } catch (error) {
-      console.error('MTN MoMo token error:', error);
-      return 'dev_token';
-    }
+    const response = await axios.post(
+      `${process.env.MTN_MOMO_API_URL}/collection/token/`,
+      {},
+      {
+        headers: {
+          'Authorization': `Basic ${Buffer.from(`${process.env.MTN_MOMO_USER_ID}:${process.env.MTN_MOMO_API_KEY}`).toString('base64')}`,
+          'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY
+        },
+        timeout: 15000
+      }
+    );
+    return response.data.access_token;
   }
 
-  // Verify payment
-  async verifyPayment(paymentId, providerTransactionId = null) {
-    try {
-      const payment = await Payment.findById(paymentId);
-      
-      if (!payment) {
-        throw new Error('Payment not found');
-      }
+  // Verify payment (enforces ownership when requesterUserId is provided)
+  async verifyPayment(paymentId, providerTransactionId = null, requesterUserId = null) {
+    const payment = await Payment.findById(paymentId);
 
-      // Verify with provider
-      if (payment.type === 'orange_money') {
-        return await this.verifyOrangeMoney(payment, providerTransactionId);
-      } else if (payment.type === 'mtn_momo') {
-        return await this.verifyMTNMoMo(payment, providerTransactionId);
-      }
-
-      return { success: true, payment };
-    } catch (error) {
-      throw new Error(`Payment verification failed: ${error.message}`);
+    if (!payment) {
+      const err = new Error('Paiement introuvable');
+      err.statusCode = 404;
+      throw err;
     }
+
+    if (requesterUserId && payment.user && payment.user.toString() !== requesterUserId.toString()) {
+      const err = new Error('Non autorisé à vérifier ce paiement');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    if (payment.status === 'completed') {
+      return { success: true, payment };
+    }
+
+    if (payment.type === 'orange_money') {
+      return await this.verifyOrangeMoney(payment, providerTransactionId);
+    }
+    if (payment.type === 'mtn_momo' || payment.type === 'momo') {
+      return await this.verifyMTNMoMo(payment, providerTransactionId);
+    }
+
+    return { success: true, payment };
   }
 
   // Verify Orange Money payment
   async verifyOrangeMoney(payment, transactionId) {
-    try {
-      // Placeholder - replace with actual Orange Money verification API
-      const response = await axios.get(
-        `${process.env.ORANGE_MONEY_API_URL}/payment/${transactionId || payment.providerTransactionId}`,
-        {
-          headers: {
-            'Authorization': `Bearer ${process.env.ORANGE_MONEY_MERCHANT_KEY}`
+    const hasConfig = Boolean(process.env.ORANGE_MONEY_API_URL && process.env.ORANGE_MONEY_MERCHANT_KEY);
+    let response;
+
+    if (hasConfig) {
+      try {
+        response = await axios.get(
+          `${process.env.ORANGE_MONEY_API_URL}/payment/${transactionId || payment.providerTransactionId}`,
+          {
+            headers: {
+              'Authorization': `Bearer ${process.env.ORANGE_MONEY_MERCHANT_KEY}`
+            },
+            timeout: 15000
           }
+        );
+      } catch (apiErr) {
+        if (!isSimulationEnabled()) {
+          throw new Error(`Vérification Orange Money échouée : ${apiErr.message}`);
         }
-      ).catch(() => {
-        // Fallback for development
-        return {
-          data: {
-            status: 'completed'
-          }
-        };
-      });
-
-      if (response.data.status === 'completed' || response.data.status === 'success') {
-        payment.status = 'completed';
-        payment.completedDate = new Date();
-        await payment.save();
       }
-
-      return { success: true, payment };
-    } catch (error) {
-      throw error;
     }
+
+    if (!response) {
+      if (!isSimulationEnabled()) {
+        throw new Error('Vérification Orange Money impossible : fournisseur non configuré');
+      }
+      response = {
+        data: {
+          status: 'completed',
+          simulated: true
+        }
+      };
+    }
+
+    if (response.data.status === 'completed' || response.data.status === 'success') {
+      payment.status = 'completed';
+      payment.completedDate = new Date();
+      payment.providerResponse = response.data;
+      await payment.save();
+    }
+
+    return { success: payment.status === 'completed', payment };
   }
 
   // Verify MTN MoMo payment
   async verifyMTNMoMo(payment, transactionId) {
-    try {
-      // Placeholder - replace with actual MTN MoMo verification API
-      const response = await axios.get(
-        `${process.env.MTN_MOMO_API_URL}/collection/v1_0/requesttopay/${transactionId || payment.providerTransactionId}`,
-        {
-          headers: {
-            'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY,
-            'Authorization': `Bearer ${await this.getMTNMoMoToken()}`
+    const hasConfig = Boolean(
+      process.env.MTN_MOMO_API_URL &&
+      process.env.MTN_MOMO_SUBSCRIPTION_KEY &&
+      process.env.MTN_MOMO_USER_ID &&
+      process.env.MTN_MOMO_API_KEY
+    );
+    let response;
+
+    if (hasConfig) {
+      try {
+        response = await axios.get(
+          `${process.env.MTN_MOMO_API_URL}/collection/v1_0/requesttopay/${transactionId || payment.providerTransactionId}`,
+          {
+            headers: {
+              'Ocp-Apim-Subscription-Key': process.env.MTN_MOMO_SUBSCRIPTION_KEY,
+              'Authorization': `Bearer ${await this.getMTNMoMoToken()}`
+            },
+            timeout: 15000
           }
+        );
+      } catch (apiErr) {
+        if (!isSimulationEnabled()) {
+          throw new Error(`Vérification MTN MoMo échouée : ${apiErr.message}`);
         }
-      ).catch(() => {
-        // Fallback for development
-        return {
-          data: {
-            status: 'SUCCESSFUL'
-          }
-        };
-      });
-
-      if (response.data.status === 'SUCCESSFUL') {
-        payment.status = 'completed';
-        payment.completedDate = new Date();
-        await payment.save();
       }
-
-      return { success: true, payment };
-    } catch (error) {
-      throw error;
     }
+
+    if (!response) {
+      if (!isSimulationEnabled()) {
+        throw new Error('Vérification MTN MoMo impossible : fournisseur non configuré');
+      }
+      response = {
+        data: {
+          status: 'SUCCESSFUL',
+          simulated: true
+        }
+      };
+    }
+
+    if (response.data.status === 'SUCCESSFUL') {
+      payment.status = 'completed';
+      payment.completedDate = new Date();
+      payment.providerResponse = response.data;
+      await payment.save();
+    }
+
+    return { success: payment.status === 'completed', payment };
   }
 }
 
 module.exports = new PaymentService();
+module.exports.isSimulationEnabled = isSimulationEnabled;
 

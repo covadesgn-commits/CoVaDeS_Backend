@@ -25,8 +25,8 @@ const productSchema = new mongoose.Schema({
   },
   currency: {
     type: String,
-    enum: ['XOF', 'EUR', 'USD'],
-    default: 'XOF'
+    enum: ['GNF', 'XOF', 'EUR', 'USD'],
+    default: 'GNF'
   },
   stock: {
     type: Number,
@@ -34,10 +34,36 @@ const productSchema = new mongoose.Schema({
     min: 0,
     default: 0
   },
+  unit: {
+    type: String,
+    trim: true,
+    default: 'unité'
+  },
   category: {
     type: String,
     required: true,
-    enum: ['meuble', 'décoration', 'vêtement', 'accessoire', 'outil', 'autre']
+    enum: ['meuble', 'meubles', 'décoration', 'vêtement', 'accessoire', 'outil', 'briques', 'autre']
+  },
+  isOnPromo: {
+    type: Boolean,
+    default: false
+  },
+  promoDiscount: {
+    type: Number,
+    default: 0,
+    min: 0,
+    max: 100
+  },
+  promoPrice: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  recycledMaterialPercentage: {
+    type: Number,
+    default: 0,
+    min: 0,
+    max: 100
   },
   materials: [{
     type: String,

@@ -16,6 +16,11 @@ const abonnementSchema = new mongoose.Schema({
     required: [true, 'Montant obligatoire'],
     default: 30000
   },
+  currency: {
+    type: String,
+    enum: ['GNF', 'XOF', 'EUR', 'USD'],
+    default: 'GNF'
+  },
   status: {
     type: String,
     enum: ['active', 'cancelled', 'expired'],
@@ -39,8 +44,13 @@ const abonnementSchema = new mongoose.Schema({
   },
   paymentMethod: {
     type: String,
-    enum: ['orange_money', 'momo', 'cash', 'simulation'],
+    enum: ['orange_money', 'mtn_momo', 'momo', 'cash', 'simulation'],
     default: 'orange_money'
+  },
+  payment: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Payment',
+    default: null
   }
 }, {
   timestamps: true
