@@ -1,4 +1,5 @@
 const CitizenReport = require('../models/CitizenReport.model');
+const Abonnement = require('../models/Abonnement.model');
 const User = require('../models/User.model');
 const Zone = require('../models/Zone.model');
 const { reverseGeocode, assignPMEToZone } = require('../utils/map');
@@ -171,6 +172,26 @@ exports.createReport = async (reportData, files) => {
   } else {
     isUnassignedPME = true;
   }
+
+  // 3b. Repli : la PME de l'abonnement actif du citoyen.
+  // Sans ce repli, un signalement dont la commune ne correspond à aucune PME
+  // (ex. commune par défaut envoyée par le mobile) restait invisible pour
+  // toutes les PME (assignedPME null) et la chaîne citoyen -> PME était cassée.
+  if (!assignedPME) {
+    try {
+      const subscription = await Abonnement.findOne({
+        citizen,
+        status: 'active',
+        endDate: { $gte: new Date() }
+      }).sort({ createdAt: -1 });
+      if (subscription && subscription.pme) {
+        assignedPME = subscription.pme;
+      }
+    } catch (_) {
+      // Le repli ne doit jamais faire échouer la création du signalement
+    }
+  }
+  isUnassignedPME = !assignedPME;
 
   // 4. Détermination du caractère ambigu de la localisation
   const isAmbiguous = isAmbiguousLocation || !finalCommune;
