@@ -305,6 +305,53 @@ exports.resendOTP = async (phone) => {
   return { message: 'OTP resent to your phone number' };
 };
 
+// Forgot password : demande d'un code de réinitialisation (modèle OTP)
+exports.forgotPassword = async (phone) => {
+  const user = await User.findOne(buildPhoneQuery(phone));
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  const code = generateOTP();
+  const codeExpiry = getOTPExpiry();
+
+  user.passwordReset = {
+    code,
+    expiresAt: codeExpiry
+  };
+  await user.save();
+
+  await sendOTP(user.phone, code);
+
+  return { message: 'Reset code sent to your phone number' };
+};
+
+// Reset password : vérifie le code puis définit le nouveau mot de passe
+exports.resetPassword = async (phone, otpCode, newPassword) => {
+  const user = await User.findOne(buildPhoneQuery(phone));
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  if (!user.passwordReset || !user.passwordReset.code) {
+    throw new Error('No reset code found. Please request a new one.');
+  }
+
+  const isValid = verifyOTP(otpCode, user.passwordReset.code, user.passwordReset.expiresAt);
+
+  if (!isValid) {
+    throw new Error('Invalid or expired reset code');
+  }
+
+  user.password = newPassword;
+  user.passwordReset = undefined;
+  await user.save();
+
+  return { message: 'Password reset successfully' };
+};
+
 // Login with password
 exports.login = async (identifier, password) => {
   if (!identifier) {
