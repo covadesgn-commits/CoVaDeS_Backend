@@ -167,7 +167,7 @@ userSchema.methods.generateToken = function () {
     if (process.env.NODE_ENV === 'production') {
       throw new Error('JWT_SECRET must be defined in production');
     }
-    secret = 'covades_jwt_secret_dev_key_2026';
+    throw new Error('JWT_SECRET must be defined in environment variables (.env).');
   }
   return jwt.sign(
     { id: this._id, role: this.role },

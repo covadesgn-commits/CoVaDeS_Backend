@@ -1,8 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User.model');
 
-const DEV_FALLBACK_SECRET = 'covades_jwt_secret_dev_key_2026';
-
 function getJwtSecret() {
   if (process.env.JWT_SECRET) {
     return process.env.JWT_SECRET;
@@ -10,7 +8,7 @@ function getJwtSecret() {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('JWT_SECRET must be defined in production');
   }
-  return DEV_FALLBACK_SECRET;
+  throw new Error('JWT_SECRET must be defined in environment variables (.env).');
 }
 
 // Protect routes - verify JWT token

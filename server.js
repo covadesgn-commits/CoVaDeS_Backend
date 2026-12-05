@@ -8,6 +8,11 @@ const path = require('path');
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+// Fail fast if the JWT secret is missing: never fall back to a hardcoded secret.
+if (!process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET must be defined in environment variables (.env). See DEMARRAGE.md.');
+}
+
 // Sur certains postes Windows, Node utilise 127.0.0.1 comme DNS et ne peut pas
 // résoudre les enregistrements SRV de MongoDB Atlas (mongodb+srv://).
 const dns = require('dns');
