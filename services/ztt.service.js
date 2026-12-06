@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const ZTTEntry = require('../models/ZTTEntry.model');
 const CitizenReport = require('../models/CitizenReport.model');
 const MaterialAvailable = require('../models/MaterialAvailable.model');
@@ -321,12 +322,12 @@ exports.getZTTStats = async (zttId) => {
     sortingCompleted: true 
   });
   const totalWeight = await ZTTEntry.aggregate([
-    { $match: { ztt: zttId } },
+    { $match: { ztt: new mongoose.Types.ObjectId(zttId) } },
     { $group: { _id: null, total: { $sum: '$receivedWeight' } } }
   ]);
 
   const materialsByType = await MaterialAvailable.aggregate([
-    { $match: { ztt: zttId, status: 'disponible' } },
+    { $match: { ztt: new mongoose.Types.ObjectId(zttId), status: 'disponible' } },
     { $group: { 
       _id: '$material', 
       totalQuantity: { $sum: '$quantity' } 
