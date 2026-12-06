@@ -216,6 +216,62 @@ exports.getPaymentHistory = async (pmeId) => {
 };
 
 /**
+ * Récupère les abonnements de la PME (citoyen peuplé)
+ */
+exports.getSubscriptions = async (pmeId) => {
+  const abonnements = await Abonnement.find({ pme: pmeId })
+    .populate('citizen', 'name phone email location')
+    .sort({ createdAt: -1 });
+
+  return abonnements.map(sub => ({
+    id: sub._id,
+    _id: sub._id,
+    citizen: sub.citizen,
+    citoyenName: sub.citizen?.name || 'Citoyen abonné',
+    citizenPhone: sub.citizen?.phone || '',
+    amount: sub.amount || 30000,
+    montant: sub.amount || 30000,
+    currency: sub.currency || 'GNF',
+    status: sub.status,
+    startDate: sub.startDate,
+    endDate: sub.endDate,
+    paymentMethod: sub.paymentMethod || 'orange_money',
+    reference: sub.reference || sub.transactionId || `ABO-${sub._id.toString().slice(-6)}`,
+    createdAt: sub.createdAt
+  }));
+};
+
+/**
+ * Récupère les factures de la PME.
+ * Pas de modèle Facture : une facture est dérivée de chaque abonnement
+ * (montant, statut, dates, citoyen, référence).
+ */
+exports.getInvoices = async (pmeId) => {
+  const subscriptions = await exports.getSubscriptions(pmeId);
+
+  return subscriptions.map(sub => ({
+    id: sub._id,
+    _id: sub._id,
+    reference: sub.reference,
+    invoiceNumber: sub.reference,
+    citizen: sub.citizen,
+    citoyenName: sub.citoyenName,
+    citizenPhone: sub.citizenPhone,
+    amount: sub.amount,
+    montant: sub.montant,
+    currency: sub.currency,
+    status: sub.status === 'active' ? 'payée' : sub.status,
+    statut: sub.status === 'active' ? 'Payée' : sub.status,
+    issueDate: sub.createdAt || sub.startDate,
+    dueDate: sub.endDate,
+    startDate: sub.startDate,
+    endDate: sub.endDate,
+    paymentMethod: sub.paymentMethod,
+    createdAt: sub.createdAt
+  }));
+};
+
+/**
  * Mise à jour autorisée du profil de la PME
  */
 exports.updatePmeProfile = async (pmeId, updateData) => {

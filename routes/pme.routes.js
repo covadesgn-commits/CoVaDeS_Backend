@@ -50,6 +50,14 @@ router.get('/collectors', authorize('pme'), pmeController.getCollectors);
 // @route   POST /api/pme/collectors
 router.post('/collectors', authorize('pme'), addCollectorValidation, validate, pmeController.addCollector);
 
+// @desc    Obtenir les abonnements de la PME
+// @route   GET /api/pme/subscriptions
+router.get('/subscriptions', authorize('pme'), pmeController.getSubscriptions);
+
+// @desc    Obtenir les factures de la PME
+// @route   GET /api/pme/invoices
+router.get('/invoices', authorize('pme'), pmeController.getInvoices);
+
 // ========================================================
 // ROUTE PARAMÉTRÉE PUBLIQUE (Accessible aux citoyens authentifiés)
 // Doit impérativement être en dernière position !
