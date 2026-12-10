@@ -22,6 +22,20 @@ exports.getAvailableMaterials = async (filters = {}) => {
   return materials;
 };
 
+// Get materials reserved by this factory (vue "Mes reservations" de l'app usine)
+// Seuls les lots au statut 'reserve' par cette usine sont retournes.
+exports.getReservedMaterials = async (factoryId) => {
+  const materials = await MaterialAvailable.find({
+    status: 'réservé',
+    'reservedBy.factory': factoryId
+  })
+    .populate('ztt', 'name zttInfo location')
+    .populate('zttEntry')
+    .sort({ 'reservedBy.reservedDate': -1, createdAt: -1 });
+
+  return materials;
+};
+
 // Request material pickup
 exports.requestPickup = async (materialId, factoryId) => {
   const material = await MaterialAvailable.findById(materialId);
