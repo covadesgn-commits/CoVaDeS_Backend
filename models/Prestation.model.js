@@ -27,7 +27,7 @@ const prestationSchema = new mongoose.Schema({
     trim: true
   },
   location: {
-    city: { type: String, default: 'Conakry' },
+    city: { type: String, default: 'Labé' },
     commune: { type: String, required: true },
     quartier: { type: String, default: '' },
     address: { type: String, default: '' }
