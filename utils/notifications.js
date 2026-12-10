@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Notification = require('../models/Notification.model');
 const { sendNotification } = require('./sms');
 const pushNotificationService = require('./pushNotification.service');
+const { emitToUser, getIO } = require('./socket');
 
 const ENTITY_MODEL_MAP = {
   report: 'CitizenReport',
@@ -14,7 +15,23 @@ const ENTITY_MODEL_MAP = {
   order: 'Order'
 };
 
-// Create notification
+exports.getUnreadCount = async (userId) => {
+  try {
+    if (!userId || typeof Notification.countDocuments !== 'function') {
+      return 0;
+    }
+    const isConnected = mongoose.connection?.readyState === 1;
+    const isMocked = Boolean(Notification.countDocuments?._isMockFunction || Notification.countDocuments?.mock);
+    if (!isConnected && !isMocked) {
+      return 0;
+    }
+    return await Notification.countDocuments({ user: userId, isRead: false });
+  } catch (_) {
+    return 0;
+  }
+};
+
+// Create notification (MongoDB + Socket.io temps réel + push optionnel)
 exports.createNotification = async (userId, type, title, message, relatedEntity = null, priority = 'medium', actionUrl = null, metadata = null) => {
   try {
     const notification = await Notification.create({
@@ -28,6 +45,19 @@ exports.createNotification = async (userId, type, title, message, relatedEntity 
       metadata,
       pushStatus: 'pending'
     });
+
+    if (getIO()) {
+      const serialized = typeof notification?.toObject === 'function'
+        ? notification.toObject()
+        : notification;
+
+      const unreadCount = await exports.getUnreadCount(userId);
+      emitToUser(userId, 'notification:new', {
+        notification: serialized,
+        unreadCount
+      });
+      emitToUser(userId, 'notification:unread_count', { unreadCount });
+    }
 
     // Envoi de la notification push en arrière-plan (sans bloquer ni crasher)
     pushNotificationService.sendPushToUser(userId, {
@@ -68,6 +98,15 @@ exports.markAsRead = async (notificationId, userId) => {
       notification.isRead = true;
       notification.readAt = new Date();
       await notification.save();
+
+      if (getIO()) {
+        const unreadCount = await exports.getUnreadCount(userId);
+        emitToUser(userId, 'notification:read', {
+          notificationId: notification._id.toString(),
+          unreadCount
+        });
+        emitToUser(userId, 'notification:unread_count', { unreadCount });
+      }
     }
 
     return notification;
@@ -75,6 +114,17 @@ exports.markAsRead = async (notificationId, userId) => {
     console.error('Error marking notification as read:', error);
     return null;
   }
+};
+
+// Mark all notifications as read
+exports.markAllAsRead = async (userId) => {
+  await Notification.updateMany(
+    { user: userId, isRead: false },
+    { isRead: true, readAt: new Date() }
+  );
+  emitToUser(userId, 'notification:all_read', { unreadCount: 0 });
+  emitToUser(userId, 'notification:unread_count', { unreadCount: 0 });
+  return true;
 };
 
 // Get user notifications (with safe entity hydration avoiding refPath crashes)
@@ -146,15 +196,27 @@ exports.deleteNotification = async (notificationId, userId) => {
   if (!mongoose.Types.ObjectId.isValid(notificationId)) {
     return null;
   }
-  return await Notification.findOneAndDelete({
+  const deleted = await Notification.findOneAndDelete({
     _id: notificationId,
     user: userId
   });
+  if (deleted && getIO()) {
+    const unreadCount = await exports.getUnreadCount(userId);
+    emitToUser(userId, 'notification:deleted', {
+      notificationId: notificationId.toString(),
+      unreadCount
+    });
+    emitToUser(userId, 'notification:unread_count', { unreadCount });
+  }
+  return deleted;
 };
 
 // Delete all notifications for a user
 exports.deleteAllNotifications = async (userId) => {
-  return await Notification.deleteMany({ user: userId });
+  const result = await Notification.deleteMany({ user: userId });
+  emitToUser(userId, 'notification:deleted_all', { unreadCount: 0 });
+  emitToUser(userId, 'notification:unread_count', { unreadCount: 0 });
+  return result;
 };
 
 // Send notification to multiple users
