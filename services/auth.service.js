@@ -222,7 +222,7 @@ exports.register = async (userData) => {
     },
     message: isStructureNeedingValidation
       ? 'Demande d\'inscription enregistrée avec succès. Votre compte est en attente de validation par la Mairie.'
-      : 'OTP sent to your phone number'
+      : 'Code OTP envoyé sur votre numéro de téléphone.'
   };
 };
 
@@ -231,17 +231,17 @@ exports.verifyOTP = async (phone, otpCode) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   if (!user.otp || !user.otp.code) {
-    throw new Error('No OTP found. Please request a new one.');
+    throw new Error('Aucun code OTP trouvé. Veuillez en demander un nouveau.');
   }
 
   const isValid = verifyOTP(otpCode, user.otp.code, user.otp.expiresAt);
 
   if (!isValid) {
-    throw new Error('Invalid or expired OTP');
+    throw new Error('Code OTP invalide ou expiré.');
   }
 
   // Update user
@@ -288,7 +288,7 @@ exports.resendOTP = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   const otp = generateOTP();
@@ -302,7 +302,7 @@ exports.resendOTP = async (phone) => {
 
   await sendOTP(user.phone, otp);
 
-  return { message: 'OTP resent to your phone number' };
+  return { message: 'Code OTP renvoyé sur votre numéro de téléphone.' };
 };
 
 // Forgot password : demande d'un code de réinitialisation (modèle OTP)
@@ -310,7 +310,7 @@ exports.forgotPassword = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   const code = generateOTP();
@@ -324,7 +324,7 @@ exports.forgotPassword = async (phone) => {
 
   await sendOTP(user.phone, code);
 
-  return { message: 'Reset code sent to your phone number' };
+  return { message: 'Code de réinitialisation envoyé sur votre numéro de téléphone.' };
 };
 
 // Reset password : vérifie le code puis définit le nouveau mot de passe
@@ -332,24 +332,24 @@ exports.resetPassword = async (phone, otpCode, newPassword) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   if (!user.passwordReset || !user.passwordReset.code) {
-    throw new Error('No reset code found. Please request a new one.');
+    throw new Error('Aucun code de réinitialisation trouvé. Veuillez en demander un nouveau.');
   }
 
   const isValid = verifyOTP(otpCode, user.passwordReset.code, user.passwordReset.expiresAt);
 
   if (!isValid) {
-    throw new Error('Invalid or expired reset code');
+    throw new Error('Code de réinitialisation invalide ou expiré.');
   }
 
   user.password = newPassword;
   user.passwordReset = undefined;
   await user.save();
 
-  return { message: 'Password reset successfully' };
+  return { message: 'Mot de passe réinitialisé avec succès.' };
 };
 
 // Login with password
@@ -367,20 +367,20 @@ exports.login = async (identifier, password) => {
   const user = await User.findOne(query).select('+password');
 
   if (!user) {
-    const err = new Error('Invalid credentials');
+    const err = new Error('Numéro de téléphone ou mot de passe incorrect.');
     err.statusCode = 401;
     err.code = 'INVALID_CREDENTIALS';
     throw err;
   }
 
   if (!user.password) {
-    throw new Error('Password not set. Please use OTP login or set a password.');
+    throw new Error('Aucun mot de passe défini. Connectez-vous avec un code OTP ou définissez un mot de passe.');
   }
 
   const isMatch = await user.comparePassword(password);
 
   if (!isMatch) {
-    const err = new Error('Invalid credentials');
+    const err = new Error('Numéro de téléphone ou mot de passe incorrect.');
     err.statusCode = 401;
     err.code = 'INVALID_CREDENTIALS';
     throw err;
@@ -438,7 +438,7 @@ exports.getCurrentUser = async (userId) => {
     .populate('pmeInfo.collectors');
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   return user;
@@ -468,7 +468,7 @@ exports.updateProfile = async (userId, updateData) => {
   ).populate('pmeInfo.zone').populate('pmeInfo.collectors');
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   return user;
@@ -479,22 +479,22 @@ exports.changePassword = async (userId, currentPassword, newPassword) => {
   const user = await User.findById(userId).select('+password');
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   if (!user.password) {
-    throw new Error('Password not set. Please set a password first.');
+    throw new Error('Aucun mot de passe défini. Veuillez définir un mot de passe.');
   }
 
   const isMatch = await user.comparePassword(currentPassword);
 
   if (!isMatch) {
-    throw new Error('Current password is incorrect');
+    throw new Error('Le mot de passe actuel est incorrect.');
   }
 
   user.password = newPassword;
   await user.save();
 
-  return { message: 'Password changed successfully' };
+  return { message: 'Mot de passe modifié avec succès.' };
 };
 

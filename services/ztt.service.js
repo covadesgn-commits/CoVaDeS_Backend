@@ -40,7 +40,7 @@ exports.createZTTEntry = async (zttId, reportId, receivedWeight, notes = null) =
   const report = await CitizenReport.findById(reportId);
 
   if (!report) {
-    const err = new Error('Report not found');
+    const err = new Error('Signalement introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -54,7 +54,7 @@ exports.createZTTEntry = async (zttId, reportId, receivedWeight, notes = null) =
   // Check if entry already exists
   const existingEntry = await ZTTEntry.findOne({ report: reportId });
   if (existingEntry) {
-    const err = new Error('ZTT entry already exists for this report');
+    const err = new Error('Une entrée de tri existe déjà pour ce signalement.');
     err.statusCode = 400;
     throw err;
   }
@@ -78,13 +78,13 @@ exports.completeSorting = async (zttEntryId, zttId, sortedMaterials) => {
   const zttEntry = await ZTTEntry.findById(zttEntryId);
 
   if (!zttEntry) {
-    const err = new Error('ZTT entry not found');
+    const err = new Error('Entrée de tri introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (zttEntry.ztt.toString() !== zttId.toString()) {
-    const err = new Error('Not authorized');
+    const err = new Error('Non autorisé.');
     err.statusCode = 403;
     throw err;
   }

@@ -26,7 +26,7 @@ exports.getUserById = async (userId) => {
   const user = await User.findById(userId).select('-password');
   
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   return user;
@@ -54,7 +54,7 @@ exports.updateUser = async (userId, updateData) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   if (updateData.role !== undefined) {
@@ -101,14 +101,14 @@ exports.deleteUser = async (userId) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    throw new Error('User not found');
+    throw new Error('Utilisateur introuvable.');
   }
 
   // Soft delete - deactivate instead of deleting
   user.isActive = false;
   await user.save();
 
-  return { message: 'User deactivated successfully' };
+  return { message: 'Utilisateur désactivé avec succès.' };
 };
 
 // Zone management
@@ -133,7 +133,7 @@ exports.updateZone = async (zoneId, updateData) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw new Error('Zone introuvable.');
   }
 
   return zone;
@@ -147,10 +147,10 @@ exports.deleteZone = async (zoneId) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw new Error('Zone introuvable.');
   }
 
-  return { message: 'Zone deactivated successfully' };
+  return { message: 'Zone désactivée avec succès.' };
 };
 
 exports.assignPMEToZone = async (zoneId, pmeId) => {
@@ -158,11 +158,11 @@ exports.assignPMEToZone = async (zoneId, pmeId) => {
   const pme = await User.findById(pmeId);
 
   if (!zone) {
-    throw new Error('Zone not found');
+    throw new Error('Zone introuvable.');
   }
 
   if (!pme || pme.role !== 'pme') {
-    throw new Error('Invalid PME');
+    throw new Error('PME invalide.');
   }
 
   zone.assignedPME = pmeId;
@@ -197,7 +197,7 @@ exports.updateCategory = async (categoryId, updateData) => {
   );
 
   if (!category) {
-    throw new Error('Category not found');
+    throw new Error('Catégorie introuvable.');
   }
 
   return category;
@@ -211,10 +211,10 @@ exports.deleteCategory = async (categoryId) => {
   );
 
   if (!category) {
-    throw new Error('Category not found');
+    throw new Error('Catégorie introuvable.');
   }
 
-  return { message: 'Category deactivated successfully' };
+  return { message: 'Catégorie désactivée avec succès.' };
 };
 
 // System statistics

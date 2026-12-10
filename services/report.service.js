@@ -287,7 +287,7 @@ exports.getReportById = async (reportId, userId = null) => {
     .populate('zttEntry');
 
   if (!report) {
-    throw new Error('Report not found');
+    throw new Error('Signalement introuvable.');
   }
 
   // Contrôle des autorisations d'accès

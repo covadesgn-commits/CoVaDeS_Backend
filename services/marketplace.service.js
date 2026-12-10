@@ -43,11 +43,11 @@ exports.getProductById = async (productId) => {
     .populate('factory', 'name factoryInfo location');
 
   if (!product) {
-    throw new Error('Product not found');
+    throw new Error('Produit introuvable.');
   }
 
   if (!product.isPublished || !product.isAvailable) {
-    throw new Error('Product is not available');
+    throw new Error('Ce produit est indisponible.');
   }
 
   return product;
