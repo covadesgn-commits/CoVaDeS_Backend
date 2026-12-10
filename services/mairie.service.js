@@ -136,6 +136,35 @@ exports.getStatistics = async (commune = null) => {
   const totalZTTEntries = await ZTTEntry.countDocuments(zttQuery);
   const totalMaterialsAvailable = await MaterialAvailable.countDocuments(matQuery);
 
+  // Écosystème (clés lues par le dashboard et l'écran Stats mairie)
+  const actorQuery = communeRegex ? { 'location.commune': communeRegex } : {};
+  const factoriesCount = await User.countDocuments({ ...actorQuery, role: 'factory', isActive: true });
+  const zttsCount = await User.countDocuments({ ...actorQuery, role: 'ztt', isActive: true });
+  const pendingPmesCount = await User.countDocuments({ ...actorQuery, role: 'pme', validationStatus: 'pending' });
+  const pendingZttsCount = await User.countDocuments({ ...actorQuery, role: 'ztt', validationStatus: 'pending' });
+  const pendingValidationsCount = pendingPmesCount + pendingZttsCount;
+
+  // Poids total trié par les ZTT (kg -> tonnes), périmètre commune
+  const zttWeightAgg = await ZTTEntry.aggregate([
+    { $match: zttQuery },
+    { $group: { _id: null, totalKg: { $sum: '$receivedWeight' } } }
+  ]);
+  const totalZttWeightKg = zttWeightAgg[0]?.totalKg || 0;
+  const totalZttWeightTons = Math.round((totalZttWeightKg / 1000) * 10) / 10;
+
+  // Poids total recyclé = matières récupérées par les usines (kg -> tonnes)
+  const recycledAgg = await MaterialAvailable.aggregate([
+    { $match: { ...matQuery, status: 'récupéré' } },
+    { $group: { _id: null, totalKg: { $sum: { $cond: [{ $eq: ['$unit', 'tonnes'] }, { $multiply: ['$quantity', 1000] }, '$quantity'] } } } }
+  ]);
+  const totalRecycledKg = recycledAgg[0]?.totalKg || 0;
+  const totalRecycledTons = Math.round((totalRecycledKg / 1000) * 10) / 10;
+
+  // Taux de recyclage global : part des déchets triés effectivement récupérée par les usines
+  const recyclingRate = totalZttWeightKg > 0
+    ? Math.round((totalRecycledKg / totalZttWeightKg) * 1000) / 10
+    : 0;
+
   const zones = await Zone.countDocuments(zoneQuery);
   const coveredZones = await Zone.countDocuments({
     ...zoneQuery,
@@ -152,6 +181,14 @@ exports.getStatistics = async (commune = null) => {
     reportsByCategory,
     totalZTTEntries,
     totalMaterialsAvailable,
+    factoriesCount,
+    zttsCount,
+    pendingPmesCount,
+    pendingZttsCount,
+    pendingValidationsCount,
+    totalZttWeightTons,
+    totalRecycledTons,
+    recyclingRate,
     zones: {
       total: zones,
       covered: coveredZones,

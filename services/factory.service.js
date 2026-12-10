@@ -275,13 +275,19 @@ exports.getFactoryStats = async (factoryId) => {
     'recoveredBy.factory': factoryId
   });
 
+  // Lots de matières ZTT disponibles (même filtre que GET /api/factory/materials)
+  const availableMaterialsCount = await MaterialAvailable.countDocuments({
+    status: 'disponible'
+  });
+
   return {
     totalProducts,
     availableProducts,
     totalSold: totalSales[0]?.totalSold || 0,
     totalRevenue: totalSales[0]?.totalRevenue || 0,
     materialsRequested,
-    materialsRecovered
+    materialsRecovered,
+    availableMaterialsCount
   };
 };
 
