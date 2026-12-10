@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const MaterialAvailable = require('../models/MaterialAvailable.model');
 const FactoryProduct = require('../models/FactoryProduct.model');
 const CitizenReport = require('../models/CitizenReport.model');
@@ -258,7 +259,7 @@ exports.getFactoryStats = async (factoryId) => {
     isAvailable: true 
   });
   const totalSales = await FactoryProduct.aggregate([
-    { $match: { factory: factoryId } },
+    { $match: { factory: new mongoose.Types.ObjectId(factoryId) } },
     { $group: { 
       _id: null, 
       totalSold: { $sum: '$sales.totalSold' },
