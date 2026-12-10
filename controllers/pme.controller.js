@@ -111,6 +111,38 @@ exports.addCollector = async (req, res, next) => {
   }
 };
 
+// @desc    Get PME subscriptions
+// @route   GET /api/pme/subscriptions
+// @access  Private (PME)
+exports.getSubscriptions = async (req, res, next) => {
+  try {
+    const subscriptions = await pmeService.getSubscriptions(req.user.id);
+    res.status(200).json({
+      success: true,
+      count: subscriptions.length,
+      data: subscriptions
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get PME invoices
+// @route   GET /api/pme/invoices
+// @access  Private (PME)
+exports.getInvoices = async (req, res, next) => {
+  try {
+    const invoices = await pmeService.getInvoices(req.user.id);
+    res.status(200).json({
+      success: true,
+      count: invoices.length,
+      data: invoices
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Get public PME by ID (accessible by any authenticated user for subscriptions, info)
 // @route   GET /api/pme/:id
 // @access  Private
