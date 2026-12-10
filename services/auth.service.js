@@ -367,7 +367,10 @@ exports.login = async (identifier, password) => {
   const user = await User.findOne(query).select('+password');
 
   if (!user) {
-    throw new Error('Invalid credentials');
+    const err = new Error('Invalid credentials');
+    err.statusCode = 401;
+    err.code = 'INVALID_CREDENTIALS';
+    throw err;
   }
 
   if (!user.password) {
@@ -377,7 +380,10 @@ exports.login = async (identifier, password) => {
   const isMatch = await user.comparePassword(password);
 
   if (!isMatch) {
-    throw new Error('Invalid credentials');
+    const err = new Error('Invalid credentials');
+    err.statusCode = 401;
+    err.code = 'INVALID_CREDENTIALS';
+    throw err;
   }
 
   if (!user.isActive) {
