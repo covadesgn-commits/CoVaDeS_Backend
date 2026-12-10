@@ -195,7 +195,7 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
         generateToken: jest.fn().mockReturnValue('SHOULD_NOT_BE_CALLED')
       };
 
-      const spy = jest.spyOn(User, 'findOne').mockResolvedValueOnce(pendingPme);
+      const spy = jest.spyOn(User, 'findOne').mockReturnValueOnce({ select: jest.fn().mockResolvedValue(pendingPme) });
       const res = await authService.verifyOTP('622000111', '123456');
 
       expect(res.token).toBeNull();
