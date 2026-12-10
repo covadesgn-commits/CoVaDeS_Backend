@@ -228,20 +228,26 @@ exports.register = async (userData) => {
 
 // Verify OTP
 exports.verifyOTP = async (phone, otpCode) => {
-  const user = await User.findOne(buildPhoneQuery(phone));
+  const user = await User.findOne(buildPhoneQuery(phone)).select('+otp.code +otp.expiresAt');
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (!user.otp || !user.otp.code) {
-    throw new Error('No OTP found. Please request a new one.');
+    const err = new Error('No OTP found. Please request a new one.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const isValid = verifyOTP(otpCode, user.otp.code, user.otp.expiresAt);
 
   if (!isValid) {
-    throw new Error('Invalid or expired OTP');
+    const err = new Error('Invalid or expired OTP');
+    err.statusCode = 400;
+    throw err;
   }
 
   // Update user
@@ -288,7 +294,9 @@ exports.resendOTP = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   const otp = generateOTP();
@@ -310,7 +318,9 @@ exports.forgotPassword = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   const code = generateOTP();
@@ -329,20 +339,26 @@ exports.forgotPassword = async (phone) => {
 
 // Reset password : vérifie le code puis définit le nouveau mot de passe
 exports.resetPassword = async (phone, otpCode, newPassword) => {
-  const user = await User.findOne(buildPhoneQuery(phone));
+  const user = await User.findOne(buildPhoneQuery(phone)).select('+passwordReset.code +passwordReset.expiresAt');
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (!user.passwordReset || !user.passwordReset.code) {
-    throw new Error('No reset code found. Please request a new one.');
+    const err = new Error('No reset code found. Please request a new one.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const isValid = verifyOTP(otpCode, user.passwordReset.code, user.passwordReset.expiresAt);
 
   if (!isValid) {
-    throw new Error('Invalid or expired reset code');
+    const err = new Error('Invalid or expired reset code');
+    err.statusCode = 400;
+    throw err;
   }
 
   user.password = newPassword;
@@ -355,7 +371,9 @@ exports.resetPassword = async (phone, otpCode, newPassword) => {
 // Login with password
 exports.login = async (identifier, password) => {
   if (!identifier) {
-    throw new Error('Identifiant (téléphone ou email) requis');
+    const err = new Error('Identifiant (téléphone ou email) requis');
+    err.statusCode = 400;
+    throw err;
   }
 
   const cleanId = String(identifier).trim();
@@ -374,7 +392,9 @@ exports.login = async (identifier, password) => {
   }
 
   if (!user.password) {
-    throw new Error('Password not set. Please use OTP login or set a password.');
+    const err = new Error('Password not set. Please use OTP login or set a password.');
+    err.statusCode = 401;
+    throw err;
   }
 
   const isMatch = await user.comparePassword(password);
@@ -438,7 +458,9 @@ exports.getCurrentUser = async (userId) => {
     .populate('pmeInfo.collectors');
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return user;
@@ -468,7 +490,9 @@ exports.updateProfile = async (userId, updateData) => {
   ).populate('pmeInfo.zone').populate('pmeInfo.collectors');
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return user;
@@ -479,17 +503,23 @@ exports.changePassword = async (userId, currentPassword, newPassword) => {
   const user = await User.findById(userId).select('+password');
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (!user.password) {
-    throw new Error('Password not set. Please set a password first.');
+    const err = new Error('Password not set. Please set a password first.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const isMatch = await user.comparePassword(currentPassword);
 
   if (!isMatch) {
-    throw new Error('Current password is incorrect');
+    const err = new Error('Current password is incorrect');
+    err.statusCode = 401;
+    throw err;
   }
 
   user.password = newPassword;

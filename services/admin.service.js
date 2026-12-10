@@ -16,17 +16,19 @@ exports.getAllUsers = async (filters = {}) => {
   }
 
   const users = await User.find(query)
-    .select('-password')
+    .select('-password -fcmTokens')
     .sort({ createdAt: -1 });
 
   return users;
 };
 
 exports.getUserById = async (userId) => {
-  const user = await User.findById(userId).select('-password');
+  const user = await User.findById(userId).select('-password -fcmTokens');
   
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return user;
@@ -54,7 +56,9 @@ exports.updateUser = async (userId, updateData) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (updateData.role !== undefined) {
@@ -94,14 +98,16 @@ exports.updateUser = async (userId, updateData) => {
 
   await user.save();
 
-  return await User.findById(userId).select('-password -otp');
+  return await User.findById(userId).select('-password -fcmTokens');
 };
 
 exports.deleteUser = async (userId) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    throw new Error('User not found');
+    const err = new Error('User not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   // Soft delete - deactivate instead of deleting
@@ -133,7 +139,9 @@ exports.updateZone = async (zoneId, updateData) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    const err = new Error('Zone not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return zone;
@@ -147,7 +155,9 @@ exports.deleteZone = async (zoneId) => {
   );
 
   if (!zone) {
-    throw new Error('Zone not found');
+    const err = new Error('Zone not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return { message: 'Zone deactivated successfully' };
@@ -158,11 +168,15 @@ exports.assignPMEToZone = async (zoneId, pmeId) => {
   const pme = await User.findById(pmeId);
 
   if (!zone) {
-    throw new Error('Zone not found');
+    const err = new Error('Zone not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (!pme || pme.role !== 'pme') {
-    throw new Error('Invalid PME');
+    const err = new Error('Invalid PME');
+    err.statusCode = 400;
+    throw err;
   }
 
   zone.assignedPME = pmeId;
@@ -197,7 +211,9 @@ exports.updateCategory = async (categoryId, updateData) => {
   );
 
   if (!category) {
-    throw new Error('Category not found');
+    const err = new Error('Category not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return category;
@@ -211,7 +227,9 @@ exports.deleteCategory = async (categoryId) => {
   );
 
   if (!category) {
-    throw new Error('Category not found');
+    const err = new Error('Category not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   return { message: 'Category deactivated successfully' };

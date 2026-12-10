@@ -22,7 +22,9 @@ exports.getDashboardData = async (pmeId) => {
     .populate('validatedBy', 'name phone');
 
   if (!pme || pme.role !== 'pme') {
-    throw new Error('PME introuvable');
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   // Requête de signalements liés à la PME ou sa commune
@@ -277,7 +279,9 @@ exports.getInvoices = async (pmeId) => {
 exports.updatePmeProfile = async (pmeId, updateData) => {
   const pme = await User.findById(pmeId);
   if (!pme || pme.role !== 'pme') {
-    throw new Error('PME introuvable');
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   // Champs de premier niveau autorisés

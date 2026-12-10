@@ -46,13 +46,13 @@ const userSchema = new mongoose.Schema({
   },
   // OTP fields
   otp: {
-    code: String,
-    expiresAt: Date
+    code: { type: String, select: false },
+    expiresAt: { type: Date, select: false }
   },
   // Password reset fields (code OTP, même modèle que la vérification)
   passwordReset: {
-    code: String,
-    expiresAt: Date
+    code: { type: String, select: false },
+    expiresAt: { type: Date, select: false }
   },
   isPhoneVerified: {
     type: Boolean,
@@ -79,21 +79,24 @@ const userSchema = new mongoose.Schema({
     default: null
   },
   // Push Notification FCM tokens
-  fcmTokens: [{
-    token: {
-      type: String,
-      required: true
-    },
-    deviceType: {
-      type: String,
-      enum: ['android', 'ios', 'web'],
-      default: 'android'
-    },
-    lastUpdated: {
-      type: Date,
-      default: Date.now
-    }
-  }],
+  fcmTokens: {
+    type: [{
+      token: {
+        type: String,
+        required: true
+      },
+      deviceType: {
+        type: String,
+        enum: ['android', 'ios', 'web'],
+        default: 'android'
+      },
+      lastUpdated: {
+        type: Date,
+        default: Date.now
+      }
+    }],
+    select: false
+  },
   // PME specific fields
   pmeInfo: {
     zone: {
