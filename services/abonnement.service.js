@@ -4,6 +4,7 @@ const Prestation = require('../models/Prestation.model');
 const User = require('../models/User.model');
 const { createNotification } = require('../utils/notifications');
 const { isSimulationEnabled } = require('../utils/payment');
+const { cityForCommune, defaultCity, defaultCommune } = require('../utils/guineaGeography');
 
 function escapeRegex(text) {
   if (!text) return '';
@@ -267,8 +268,15 @@ exports.createPrestationRequest = async (citizenId, data) => {
     wasteType: wasteType || 'Déchets mixtes',
     peopleCount: peopleCount || '100',
     location: {
-      city: location?.city || citizen.location?.city || 'Conakry',
-      commune: location?.commune || citizen.location?.commune || 'Kaloum',
+      // Correctif V2 blocage 11 (point 19 Labé) : la ville se déduit de la
+      // commune via GuineaGeography. Un `city: "Labé"` envoyé hors de
+      // `location` (cas du test API V2) était ignoré et le défaut
+      // 'Conakry' l'écrasait : une prestation pour Labé était stockée à
+      // Conakry. On accepte aussi un `city` au premier niveau du body.
+      // Commune inconnue -> ville fournie, sinon ville du pilote (Labé).
+      city: cityForCommune(location?.commune || citizen.location?.commune)
+        || location?.city || data.city || citizen.location?.city || defaultCity,
+      commune: location?.commune || citizen.location?.commune || defaultCommune,
       quartier: location?.quartier || citizen.location?.quartier || '',
       address: location?.address || citizen.location?.address || ''
     },
