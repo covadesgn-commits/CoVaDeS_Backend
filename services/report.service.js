@@ -287,7 +287,7 @@ exports.getReportById = async (reportId, userId = null) => {
     .populate('zttEntry');
 
   if (!report) {
-    const err = new Error('Report not found');
+    const err = new Error('Signalement introuvable.');
     err.statusCode = 404;
     throw err;
   }

@@ -27,13 +27,13 @@ exports.requestPickup = async (materialId, factoryId) => {
   const material = await MaterialAvailable.findById(materialId);
 
   if (!material) {
-    const err = new Error('Material not found');
+    const err = new Error('Matière introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (material.status !== 'disponible') {
-    const err = new Error('Material is not available');
+    const err = new Error('Cette matière est indisponible.');
     err.statusCode = 400;
     throw err;
   }
@@ -65,7 +65,7 @@ exports.markRecovered = async (materialId, factoryId) => {
   const material = await MaterialAvailable.findById(materialId);
 
   if (!material) {
-    const err = new Error('Material not found');
+    const err = new Error('Matière introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -77,7 +77,7 @@ exports.markRecovered = async (materialId, factoryId) => {
   }
 
   if (material.reservedBy.factory.toString() !== factoryId.toString()) {
-    const err = new Error('Not authorized');
+    const err = new Error('Non autorisé.');
     err.statusCode = 403;
     throw err;
   }
@@ -193,13 +193,13 @@ exports.updateProduct = async (productId, factoryId, updateData) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    const err = new Error('Product not found');
+    const err = new Error('Produit introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    const err = new Error('Not authorized');
+    const err = new Error('Non autorisé.');
     err.statusCode = 403;
     throw err;
   }
@@ -239,20 +239,20 @@ exports.deleteProduct = async (productId, factoryId) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    const err = new Error('Product not found');
+    const err = new Error('Produit introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    const err = new Error('Not authorized');
+    const err = new Error('Non autorisé.');
     err.statusCode = 403;
     throw err;
   }
 
   await product.deleteOne();
 
-  return { message: 'Product deleted successfully' };
+  return { message: 'Produit supprimé avec succès.' };
 };
 
 // Get factory statistics

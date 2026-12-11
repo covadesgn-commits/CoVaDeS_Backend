@@ -17,8 +17,8 @@ exports.validate = (req, res, next) => {
 
 // Auth validation rules
 exports.registerValidation = [
-  body('name').trim().notEmpty().withMessage('Name is required'),
-  body('phone').trim().notEmpty().withMessage('Phone is required'),
+  body('name').trim().notEmpty().withMessage('Le nom est requis'),
+  body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis'),
   body('email')
     .optional({ checkFalsy: true })
     .trim()
@@ -36,7 +36,7 @@ exports.registerValidation = [
     })
     .isIn(['citizen', 'pme', 'ztt', 'factory', 'mairie'])
     .withMessage('Rôle invalide ou non autorisé pour l\'inscription publique'),
-  body('password').optional().isLength({ min: 6 }).withMessage('Password must be at least 6 characters')
+  body('password').optional().isLength({ min: 6 }).withMessage('Le mot de passe doit contenir au moins 6 caractères')
 ];
 
 exports.verifyOTPValidation = [
@@ -190,14 +190,14 @@ exports.addCollectorValidation = [
 
 // Product validation rules
 exports.productValidation = [
-  body('name').trim().notEmpty().withMessage('Product name is required'),
-  body('price').isFloat({ min: 0 }).withMessage('Price must be a positive number'),
-  body('stock').isInt({ min: 0 }).withMessage('Stock must be a non-negative integer'),
+  body('name').trim().notEmpty().withMessage('Le nom du produit est requis'),
+  body('price').isFloat({ min: 0 }).withMessage('Le prix doit être un nombre positif'),
+  body('stock').isInt({ min: 0 }).withMessage('Le stock doit être un nombre entier positif ou nul'),
   body('category')
     .trim()
     .customSanitizer(val => (typeof val === 'string' ? val.toLowerCase().trim() : val))
     .isIn(['meuble', 'meubles', 'décoration', 'vêtement', 'accessoire', 'outil', 'briques', 'autre'])
-    .withMessage('Invalid category'),
+    .withMessage('Catégorie invalide'),
   body('currency')
     .optional()
     .isIn(['GNF', 'XOF', 'EUR', 'USD'])

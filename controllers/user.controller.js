@@ -86,7 +86,7 @@ exports.markNotificationRead = async (req, res, next) => {
     if (!notification) {
       return res.status(404).json({
         success: false,
-        message: 'Notification not found'
+        message: 'Notification introuvable.'
       });
     }
 
@@ -111,7 +111,7 @@ exports.markAllNotificationsRead = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      message: 'All notifications marked as read'
+      message: 'Toutes les notifications ont été marquées comme lues.'
     });
   } catch (error) {
     next(error);

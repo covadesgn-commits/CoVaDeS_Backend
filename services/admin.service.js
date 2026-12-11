@@ -26,7 +26,7 @@ exports.getUserById = async (userId) => {
   const user = await User.findById(userId).select('-password -fcmTokens');
   
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -56,7 +56,7 @@ exports.updateUser = async (userId, updateData) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -105,7 +105,7 @@ exports.deleteUser = async (userId) => {
   const user = await User.findById(userId);
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -114,7 +114,7 @@ exports.deleteUser = async (userId) => {
   user.isActive = false;
   await user.save();
 
-  return { message: 'User deactivated successfully' };
+  return { message: 'Utilisateur désactivé avec succès.' };
 };
 
 // Zone management
@@ -139,7 +139,7 @@ exports.updateZone = async (zoneId, updateData) => {
   );
 
   if (!zone) {
-    const err = new Error('Zone not found');
+    const err = new Error('Zone introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -155,12 +155,12 @@ exports.deleteZone = async (zoneId) => {
   );
 
   if (!zone) {
-    const err = new Error('Zone not found');
+    const err = new Error('Zone introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
-  return { message: 'Zone deactivated successfully' };
+  return { message: 'Zone désactivée avec succès.' };
 };
 
 exports.assignPMEToZone = async (zoneId, pmeId) => {
@@ -168,13 +168,13 @@ exports.assignPMEToZone = async (zoneId, pmeId) => {
   const pme = await User.findById(pmeId);
 
   if (!zone) {
-    const err = new Error('Zone not found');
+    const err = new Error('Zone introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (!pme || pme.role !== 'pme') {
-    const err = new Error('Invalid PME');
+    const err = new Error('PME invalide.');
     err.statusCode = 400;
     throw err;
   }
@@ -211,7 +211,7 @@ exports.updateCategory = async (categoryId, updateData) => {
   );
 
   if (!category) {
-    const err = new Error('Category not found');
+    const err = new Error('Catégorie introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -227,12 +227,12 @@ exports.deleteCategory = async (categoryId) => {
   );
 
   if (!category) {
-    const err = new Error('Category not found');
+    const err = new Error('Catégorie introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
-  return { message: 'Category deactivated successfully' };
+  return { message: 'Catégorie désactivée avec succès.' };
 };
 
 // System statistics

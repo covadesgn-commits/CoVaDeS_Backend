@@ -22,7 +22,7 @@ exports.protect = async (req, res, next) => {
   if (!token) {
     return res.status(401).json({
       success: false,
-      message: 'Not authorized to access this route'
+      message: 'Accès non autorisé. Veuillez vous reconnecter.'
     });
   }
 
@@ -37,14 +37,14 @@ exports.protect = async (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: 'User not found'
+        message: 'Utilisateur introuvable.'
       });
     }
 
     if (!req.user.isActive) {
       return res.status(401).json({
         success: false,
-        message: 'User account is deactivated'
+        message: 'Votre compte est désactivé.'
       });
     }
 
@@ -52,7 +52,7 @@ exports.protect = async (req, res, next) => {
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: 'Not authorized to access this route'
+      message: 'Accès non autorisé. Veuillez vous reconnecter.'
     });
   }
 };
@@ -63,7 +63,7 @@ exports.authorize = (...roles) => {
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: 'Not authorized to access this route'
+        message: 'Accès non autorisé. Veuillez vous reconnecter.'
       });
     }
 
@@ -71,7 +71,7 @@ exports.authorize = (...roles) => {
     if (!roles.includes(userRole) && !roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: `User role '${req.user.role}' is not authorized to access this route`
+        message: `Le rôle « ${req.user.role} » n'est pas autorisé à accéder à cette ressource.`
       });
     }
     next();

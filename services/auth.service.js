@@ -222,7 +222,7 @@ exports.register = async (userData) => {
     },
     message: isStructureNeedingValidation
       ? 'Demande d\'inscription enregistrée avec succès. Votre compte est en attente de validation par la Mairie.'
-      : 'OTP sent to your phone number'
+      : 'Code OTP envoyé sur votre numéro de téléphone.'
   };
 };
 
@@ -231,13 +231,13 @@ exports.verifyOTP = async (phone, otpCode) => {
   const user = await User.findOne(buildPhoneQuery(phone)).select('+otp.code +otp.expiresAt');
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (!user.otp || !user.otp.code) {
-    const err = new Error('No OTP found. Please request a new one.');
+    const err = new Error('Aucun code OTP trouvé. Veuillez en demander un nouveau.');
     err.statusCode = 400;
     throw err;
   }
@@ -245,7 +245,7 @@ exports.verifyOTP = async (phone, otpCode) => {
   const isValid = verifyOTP(otpCode, user.otp.code, user.otp.expiresAt);
 
   if (!isValid) {
-    const err = new Error('Invalid or expired OTP');
+    const err = new Error('Code OTP invalide ou expiré.');
     err.statusCode = 400;
     throw err;
   }
@@ -294,7 +294,7 @@ exports.resendOTP = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -310,7 +310,7 @@ exports.resendOTP = async (phone) => {
 
   await sendOTP(user.phone, otp);
 
-  return { message: 'OTP resent to your phone number' };
+  return { message: 'Code OTP renvoyé sur votre numéro de téléphone.' };
 };
 
 // Forgot password : demande d'un code de réinitialisation (modèle OTP)
@@ -318,7 +318,7 @@ exports.forgotPassword = async (phone) => {
   const user = await User.findOne(buildPhoneQuery(phone));
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -334,7 +334,7 @@ exports.forgotPassword = async (phone) => {
 
   await sendOTP(user.phone, code);
 
-  return { message: 'Reset code sent to your phone number' };
+  return { message: 'Code de réinitialisation envoyé sur votre numéro de téléphone.' };
 };
 
 // Reset password : vérifie le code puis définit le nouveau mot de passe
@@ -342,13 +342,13 @@ exports.resetPassword = async (phone, otpCode, newPassword) => {
   const user = await User.findOne(buildPhoneQuery(phone)).select('+passwordReset.code +passwordReset.expiresAt');
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (!user.passwordReset || !user.passwordReset.code) {
-    const err = new Error('No reset code found. Please request a new one.');
+    const err = new Error('Aucun code de réinitialisation trouvé. Veuillez en demander un nouveau.');
     err.statusCode = 400;
     throw err;
   }
@@ -356,7 +356,7 @@ exports.resetPassword = async (phone, otpCode, newPassword) => {
   const isValid = verifyOTP(otpCode, user.passwordReset.code, user.passwordReset.expiresAt);
 
   if (!isValid) {
-    const err = new Error('Invalid or expired reset code');
+    const err = new Error('Code de réinitialisation invalide ou expiré.');
     err.statusCode = 400;
     throw err;
   }
@@ -365,7 +365,7 @@ exports.resetPassword = async (phone, otpCode, newPassword) => {
   user.passwordReset = undefined;
   await user.save();
 
-  return { message: 'Password reset successfully' };
+  return { message: 'Mot de passe réinitialisé avec succès.' };
 };
 
 // Login with password
@@ -385,14 +385,14 @@ exports.login = async (identifier, password) => {
   const user = await User.findOne(query).select('+password');
 
   if (!user) {
-    const err = new Error('Invalid credentials');
+    const err = new Error('Numéro de téléphone ou mot de passe incorrect.');
     err.statusCode = 401;
     err.code = 'INVALID_CREDENTIALS';
     throw err;
   }
 
   if (!user.password) {
-    const err = new Error('Password not set. Please use OTP login or set a password.');
+    const err = new Error('Aucun mot de passe défini. Connectez-vous avec un code OTP ou définissez un mot de passe.');
     err.statusCode = 401;
     throw err;
   }
@@ -400,7 +400,7 @@ exports.login = async (identifier, password) => {
   const isMatch = await user.comparePassword(password);
 
   if (!isMatch) {
-    const err = new Error('Invalid credentials');
+    const err = new Error('Numéro de téléphone ou mot de passe incorrect.');
     err.statusCode = 401;
     err.code = 'INVALID_CREDENTIALS';
     throw err;
@@ -458,7 +458,7 @@ exports.getCurrentUser = async (userId) => {
     .populate('pmeInfo.collectors');
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -490,7 +490,7 @@ exports.updateProfile = async (userId, updateData) => {
   ).populate('pmeInfo.zone').populate('pmeInfo.collectors');
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
@@ -503,13 +503,13 @@ exports.changePassword = async (userId, currentPassword, newPassword) => {
   const user = await User.findById(userId).select('+password');
 
   if (!user) {
-    const err = new Error('User not found');
+    const err = new Error('Utilisateur introuvable.');
     err.statusCode = 404;
     throw err;
   }
 
   if (!user.password) {
-    const err = new Error('Password not set. Please set a password first.');
+    const err = new Error('Aucun mot de passe défini. Veuillez définir un mot de passe.');
     err.statusCode = 400;
     throw err;
   }
@@ -517,7 +517,7 @@ exports.changePassword = async (userId, currentPassword, newPassword) => {
   const isMatch = await user.comparePassword(currentPassword);
 
   if (!isMatch) {
-    const err = new Error('Current password is incorrect');
+    const err = new Error('Le mot de passe actuel est incorrect.');
     err.statusCode = 401;
     throw err;
   }
@@ -525,6 +525,6 @@ exports.changePassword = async (userId, currentPassword, newPassword) => {
   user.password = newPassword;
   await user.save();
 
-  return { message: 'Password changed successfully' };
+  return { message: 'Mot de passe modifié avec succès.' };
 };
 
