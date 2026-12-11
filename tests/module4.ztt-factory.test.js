@@ -210,6 +210,25 @@ describe('Module 4 — Chaîne ZTT & Usine', () => {
       ).rejects.toThrow('d\'abord être réservée');
     });
 
+    test('getReservedMaterials returns only lots reserved by this factory', async () => {
+      const MaterialAvailable = require('../models/MaterialAvailable.model');
+      const factoryService = require('../services/factory.service');
+
+      const factoryId = new mongoose.Types.ObjectId();
+      const reservedMat = { _id: new mongoose.Types.ObjectId(), status: 'réservé', reservedBy: { factory: factoryId } };
+
+      const sortMock = jest.fn().mockResolvedValue([reservedMat]);
+      const chainable = { sort: sortMock };
+      const populateMock = jest.fn().mockReturnValue(chainable);
+      chainable.populate = populateMock;
+      const findSpy = jest.spyOn(MaterialAvailable, 'find').mockReturnValue(chainable);
+
+      const result = await factoryService.getReservedMaterials(factoryId);
+
+      expect(findSpy).toHaveBeenCalledWith({ status: 'réservé', 'reservedBy.factory': factoryId });
+      expect(result).toEqual([reservedMat]);
+    });
+
     test('POST /api/factory/products supports GNF, briques/meubles, and computes promoPrice', async () => {
       const User = require('../models/User.model');
       const FactoryProduct = require('../models/FactoryProduct.model');

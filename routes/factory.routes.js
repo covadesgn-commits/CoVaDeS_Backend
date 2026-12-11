@@ -11,6 +11,7 @@ router.use(protect);
 router.use(authorize('factory'));
 
 router.get('/materials', factoryController.getAvailableMaterials);
+router.get('/materials/reserved', factoryController.getReservedMaterials);
 router.post('/materials/:id/request-pickup', factoryController.requestPickup);
 router.put('/materials/:id/recover', factoryController.markRecovered);
 router.post('/products', upload.array('images', 5), productValidation, validate, factoryController.createProduct);

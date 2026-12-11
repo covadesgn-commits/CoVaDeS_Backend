@@ -16,6 +16,22 @@ exports.getAvailableMaterials = async (req, res, next) => {
   }
 };
 
+// @desc    Get materials reserved by this factory
+// @route   GET /api/factory/materials/reserved
+// @access  Private (Factory)
+exports.getReservedMaterials = async (req, res, next) => {
+  try {
+    const materials = await factoryService.getReservedMaterials(req.user.id);
+    res.status(200).json({
+      success: true,
+      count: materials.length,
+      data: materials
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Request material pickup
 // @route   POST /api/factory/materials/:id/request-pickup
 // @access  Private (Factory)
