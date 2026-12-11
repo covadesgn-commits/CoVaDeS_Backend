@@ -239,11 +239,15 @@ exports.deleteProduct = async (productId, factoryId) => {
   const product = await FactoryProduct.findById(productId);
 
   if (!product) {
-    throw new Error('Product not found');
+    const err = new Error('Product not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (product.factory.toString() !== factoryId.toString()) {
-    throw new Error('Not authorized');
+    const err = new Error('Not authorized');
+    err.statusCode = 403;
+    throw err;
   }
 
   await product.deleteOne();

@@ -333,7 +333,7 @@ exports.getPmesInCommune = async (commune = null, status = null) => {
   const pmes = await User.find(query)
     .populate('pmeInfo.zone')
     .populate('validatedBy', 'name phone')
-    .select('-password')
+    .select('-password -fcmTokens')
     .sort({ createdAt: -1 });
 
   return pmes;
@@ -476,7 +476,7 @@ exports.getZttsInCommune = async (commune = null, status = null) => {
 
   const ztts = await User.find(query)
     .populate('validatedBy', 'name phone')
-    .select('-password')
+    .select('-password -fcmTokens')
     .sort({ createdAt: -1 });
 
   return ztts;

@@ -88,12 +88,16 @@ exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMetho
 
   const citizen = await User.findById(citizenId);
   if (!citizen) {
-    throw new Error('Citoyen introuvable');
+    const err = new Error('Citoyen introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   const pme = await User.findById(pmeId);
   if (!pme || pme.role !== 'pme' || pme.isActive === false) {
-    throw new Error('PME introuvable ou non valide');
+    const err = new Error('PME introuvable ou non valide');
+    err.statusCode = 404;
+    throw err;
   }
 
   const finalAmount = Number(amount) || 30000;
@@ -122,7 +126,9 @@ exports.processPayment = async (citizenId, { pmeId, amount = 30000, paymentMetho
   });
 
   if (existingActive) {
-    throw new Error('ALREADY_SUBSCRIBED: Vous posséddez déjà un abonnement actif.');
+    const err = new Error('ALREADY_SUBSCRIBED: Vous posséddez déjà un abonnement actif.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const transactionId = `TXN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -223,7 +229,9 @@ exports.cancelActiveAbonnement = async (citizenId) => {
   });
 
   if (!activeSub) {
-    throw new Error('NO_ACTIVE_SUBSCRIPTION: Aucun abonnement actif à résilier.');
+    const err = new Error('NO_ACTIVE_SUBSCRIPTION: Aucun abonnement actif à résilier.');
+    err.statusCode = 400;
+    throw err;
   }
 
   activeSub.status = 'cancelled';
@@ -240,12 +248,16 @@ exports.createPrestationRequest = async (citizenId, data) => {
 
   const citizen = await User.findById(citizenId);
   if (!citizen) {
-    throw new Error('Citoyen introuvable');
+    const err = new Error('Citoyen introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   const pme = await User.findById(pmeId);
   if (!pme || pme.role !== 'pme') {
-    throw new Error('PME introuvable');
+    const err = new Error('PME introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   const prestation = await Prestation.create({
@@ -317,15 +329,21 @@ exports.getPmePrestations = async (pmeId, status = null) => {
 exports.updatePrestationStatus = async (pmeId, prestationId, { status, reason }) => {
   const prestation = await Prestation.findById(prestationId);
   if (!prestation) {
-    throw new Error('Prestation introuvable');
+    const err = new Error('Prestation introuvable');
+    err.statusCode = 404;
+    throw err;
   }
 
   if (prestation.pme.toString() !== pmeId.toString()) {
-    throw new Error('Non autorisé : cette prestation ne relève pas de votre PME');
+    const err = new Error('Non autorisé : cette prestation ne relève pas de votre PME');
+    err.statusCode = 403;
+    throw err;
   }
 
   if (!['accepted', 'rejected', 'completed'].includes(status)) {
-    throw new Error('Statut invalide. Utilisez "accepted", "rejected" ou "completed".');
+    const err = new Error('Statut invalide. Utilisez "accepted", "rejected" ou "completed".');
+    err.statusCode = 400;
+    throw err;
   }
 
   prestation.status = status;

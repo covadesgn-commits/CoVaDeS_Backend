@@ -287,7 +287,9 @@ exports.getReportById = async (reportId, userId = null) => {
     .populate('zttEntry');
 
   if (!report) {
-    throw new Error('Report not found');
+    const err = new Error('Report not found');
+    err.statusCode = 404;
+    throw err;
   }
 
   // Contrôle des autorisations d'accès
@@ -305,7 +307,9 @@ exports.getReportById = async (reportId, userId = null) => {
       );
 
       if (!isCitizenOwner && !isAssignedPme && !isAssignedCollector && !isCompetentMairie) {
-        throw new Error('Non autorisé à consulter ce signalement');
+        const err = new Error('Non autorisé à consulter ce signalement');
+        err.statusCode = 403;
+        throw err;
       }
     }
   }
