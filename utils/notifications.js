@@ -157,7 +157,7 @@ exports.getUserNotifications = async (userId, limit = 20, unreadOnly = false) =>
       Object.entries(idsByModel).map(async ([modelName, idSet]) => {
         try {
           const Model = mongoose.model(modelName);
-          const projection = modelName === 'User' ? '-password -otp' : undefined;
+          const projection = modelName === 'User' ? '-password' : undefined;
           const docs = await Model.find({ _id: { $in: Array.from(idSet) } })
             .select(projection)
             .lean();

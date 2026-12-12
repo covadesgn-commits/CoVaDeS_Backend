@@ -20,30 +20,6 @@ if (process.env.TWILIO_ACCOUNT_SID &&
   }
 }
 
-// Send OTP via SMS
-exports.sendOTP = async (phoneNumber, otp) => {
-  try {
-    if (!twilioClient) {
-      // In development, just log the OTP
-      console.log(`📱 OTP for ${phoneNumber}: ${otp}`);
-      return { success: true, message: 'OTP logged (development mode)' };
-    }
-
-    const message = await twilioClient.messages.create({
-      body: `Your EcoCollect verification code is: ${otp}. Valid for 10 minutes.`,
-      from: process.env.TWILIO_PHONE_NUMBER,
-      to: phoneNumber
-    });
-
-    return { success: true, messageId: message.sid };
-  } catch (error) {
-    console.error('SMS sending error:', error);
-    // In development, still log the OTP
-    console.log(`📱 OTP for ${phoneNumber}: ${otp}`);
-    return { success: true, message: 'OTP logged (fallback mode)' };
-  }
-};
-
 // Send notification SMS
 exports.sendNotification = async (phoneNumber, message) => {
   try {

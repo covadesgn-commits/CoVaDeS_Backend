@@ -1,6 +1,4 @@
 const User = require('../models/User.model');
-const { generateOTP, getOTPExpiry, verifyOTP } = require('../utils/otp');
-const { sendOTP } = require('../utils/sms');
 const { createNotification } = require('../utils/notifications');
 const { buildPhoneQuery } = require('../utils/phone');
 
@@ -104,10 +102,6 @@ exports.register = async (userData) => {
     address: location?.address || factoryInfo.address || ''
   } : undefined;
 
-  // Generate OTP
-  const otp = generateOTP();
-  const otpExpiry = getOTPExpiry();
-
   // Create user
   const user = await User.create({
     name,
@@ -125,11 +119,7 @@ exports.register = async (userData) => {
       commune: mairieInfo.commune || location?.commune || '',
       department: mairieInfo.department || ''
     } : undefined,
-    otp: {
-      code: otp,
-      expiresAt: otpExpiry
-    },
-    isPhoneVerified: false
+    isPhoneVerified: true
   });
 
   // Routage automatique vers la mairie compétente pour les PME et ZTT
@@ -208,164 +198,25 @@ exports.register = async (userData) => {
     }
   }
 
-  // Send OTP
-  sendOTP(phone, otp).catch(e => console.warn('SMS OTP non envoyé:', e.message));
-
+  // Pas de vérification OTP : les comptes actifs reçoivent un token
+  // immédiatement ; les PME/ZTT restent sans token en attente de la
+  // validation de la Mairie.
   return {
     user: {
       id: user._id,
       name: user.name,
       phone: user.phone,
       role: user.role,
+      isPhoneVerified: user.isPhoneVerified,
       validationStatus: user.validationStatus,
       isActive: user.isActive
     },
+    token: isActive ? user.generateToken() : null,
+    pendingValidation: isStructureNeedingValidation,
     message: isStructureNeedingValidation
       ? 'Demande d\'inscription enregistrée avec succès. Votre compte est en attente de validation par la Mairie.'
-      : 'Code OTP envoyé sur votre numéro de téléphone.'
+      : 'Inscription réussie. Bienvenue sur CoVaDeS !'
   };
-};
-
-// Verify OTP
-exports.verifyOTP = async (phone, otpCode) => {
-  const user = await User.findOne(buildPhoneQuery(phone)).select('+otp.code +otp.expiresAt');
-
-  if (!user) {
-    const err = new Error('Utilisateur introuvable.');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (!user.otp || !user.otp.code) {
-    const err = new Error('Aucun code OTP trouvé. Veuillez en demander un nouveau.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const isValid = verifyOTP(otpCode, user.otp.code, user.otp.expiresAt);
-
-  if (!isValid) {
-    const err = new Error('Code OTP invalide ou expiré.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  // Update user
-  user.isPhoneVerified = true;
-  user.otp = undefined;
-  await user.save();
-
-  if (!user.isActive) {
-    return {
-      user: {
-        id: user._id,
-        name: user.name,
-        phone: user.phone,
-        role: user.role,
-        isPhoneVerified: user.isPhoneVerified,
-        validationStatus: user.validationStatus,
-        isActive: user.isActive
-      },
-      token: null,
-      pendingValidation: true,
-      message: user.validationStatus === 'rejected'
-        ? 'Numéro vérifié, mais votre demande a été rejetée par la Mairie.'
-        : 'Numéro vérifié. Votre compte reste en attente de validation.'
-    };
-  }
-
-  // Generate token only for active accounts
-  const token = user.generateToken();
-
-  return {
-    user: {
-      id: user._id,
-      name: user.name,
-      phone: user.phone,
-      role: user.role,
-      isPhoneVerified: user.isPhoneVerified
-    },
-    token
-  };
-};
-
-// Resend OTP
-exports.resendOTP = async (phone) => {
-  const user = await User.findOne(buildPhoneQuery(phone));
-
-  if (!user) {
-    const err = new Error('Utilisateur introuvable.');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const otp = generateOTP();
-  const otpExpiry = getOTPExpiry();
-
-  user.otp = {
-    code: otp,
-    expiresAt: otpExpiry
-  };
-  await user.save();
-
-  await sendOTP(user.phone, otp);
-
-  return { message: 'Code OTP renvoyé sur votre numéro de téléphone.' };
-};
-
-// Forgot password : demande d'un code de réinitialisation (modèle OTP)
-exports.forgotPassword = async (phone) => {
-  const user = await User.findOne(buildPhoneQuery(phone));
-
-  if (!user) {
-    const err = new Error('Utilisateur introuvable.');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const code = generateOTP();
-  const codeExpiry = getOTPExpiry();
-
-  user.passwordReset = {
-    code,
-    expiresAt: codeExpiry
-  };
-  await user.save();
-
-  await sendOTP(user.phone, code);
-
-  return { message: 'Code de réinitialisation envoyé sur votre numéro de téléphone.' };
-};
-
-// Reset password : vérifie le code puis définit le nouveau mot de passe
-exports.resetPassword = async (phone, otpCode, newPassword) => {
-  const user = await User.findOne(buildPhoneQuery(phone)).select('+passwordReset.code +passwordReset.expiresAt');
-
-  if (!user) {
-    const err = new Error('Utilisateur introuvable.');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (!user.passwordReset || !user.passwordReset.code) {
-    const err = new Error('Aucun code de réinitialisation trouvé. Veuillez en demander un nouveau.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const isValid = verifyOTP(otpCode, user.passwordReset.code, user.passwordReset.expiresAt);
-
-  if (!isValid) {
-    const err = new Error('Code de réinitialisation invalide ou expiré.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  user.password = newPassword;
-  user.passwordReset = undefined;
-  await user.save();
-
-  return { message: 'Mot de passe réinitialisé avec succès.' };
 };
 
 // Login with password
@@ -392,7 +243,7 @@ exports.login = async (identifier, password) => {
   }
 
   if (!user.password) {
-    const err = new Error('Aucun mot de passe défini. Connectez-vous avec un code OTP ou définissez un mot de passe.');
+    const err = new Error('Aucun mot de passe défini. Veuillez contacter l\'équipe CoVaDeS.');
     err.statusCode = 401;
     throw err;
   }
@@ -426,11 +277,10 @@ exports.login = async (identifier, password) => {
     throw err;
   }
 
+  // Anciens comptes créés avant le retrait de l'OTP : ils se connectent
+  // normalement et sont marqués vérifiés au passage.
   if (!user.isPhoneVerified) {
-    const err = new Error('Votre numéro n\'est pas encore vérifié. Saisissez le code OTP envoyé par SMS pour activer votre compte.');
-    err.statusCode = 403;
-    err.code = 'PHONE_NOT_VERIFIED';
-    throw err;
+    user.isPhoneVerified = true;
   }
 
   // Update last login
