@@ -5,20 +5,12 @@ const { protect } = require('../middleware/auth.middleware');
 const {
   registerValidation,
   loginValidation,
-  verifyOTPValidation,
-  resendOTPValidation,
-  forgotPasswordValidation,
-  resetPasswordValidation,
   changePasswordValidation,
   validate
 } = require('../utils/validation');
 
 // Public routes
 router.post('/register', registerValidation, validate, authController.register);
-router.post('/verify-otp', verifyOTPValidation, validate, authController.verifyOTP);
-router.post('/resend-otp', resendOTPValidation, validate, authController.resendOTP);
-router.post('/forgot-password', forgotPasswordValidation, validate, authController.forgotPassword);
-router.post('/reset-password', resetPasswordValidation, validate, authController.resetPassword);
 router.post('/login', loginValidation, validate, authController.login);
 
 // Protected routes

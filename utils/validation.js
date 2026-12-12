@@ -39,27 +39,6 @@ exports.registerValidation = [
   body('password').optional().isLength({ min: 6 }).withMessage('Le mot de passe doit contenir au moins 6 caractères')
 ];
 
-exports.verifyOTPValidation = [
-  body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis'),
-  body('otp').trim().notEmpty().withMessage('Le code OTP est requis')
-];
-
-exports.resendOTPValidation = [
-  body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis')
-];
-
-exports.forgotPasswordValidation = [
-  body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis')
-];
-
-exports.resetPasswordValidation = [
-  body('phone').trim().notEmpty().withMessage('Le numéro de téléphone est requis'),
-  body('otp').trim().notEmpty().withMessage('Le code de réinitialisation est requis'),
-  body('newPassword')
-    .isLength({ min: 6 })
-    .withMessage('Le nouveau mot de passe doit contenir au moins 6 caractères')
-];
-
 exports.changePasswordValidation = [
   body('currentPassword').notEmpty().withMessage('Le mot de passe actuel est requis'),
   body('newPassword')

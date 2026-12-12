@@ -44,19 +44,11 @@ const userSchema = new mongoose.Schema({
     commune: String,
     quartier: String
   },
-  // OTP fields
-  otp: {
-    code: { type: String, select: false },
-    expiresAt: { type: Date, select: false }
-  },
-  // Password reset fields (code OTP, même modèle que la vérification)
-  passwordReset: {
-    code: { type: String, select: false },
-    expiresAt: { type: Date, select: false }
-  },
+  // Plus de vérification OTP par SMS : le numéro est considéré vérifié
+  // dès l'inscription (champ conservé pour les anciens comptes et l'admin).
   isPhoneVerified: {
     type: Boolean,
-    default: false
+    default: true
   },
   // Validation & Approval fields (for PME, ZTT, etc.)
   validationStatus: {

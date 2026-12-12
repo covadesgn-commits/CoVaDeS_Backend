@@ -150,7 +150,9 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
         phone: '+224621112233',
         role: 'factory',
         validationStatus: 'approved',
-        isActive: true
+        isActive: true,
+        isPhoneVerified: true,
+        generateToken: jest.fn().mockReturnValue('factory-token')
       };
       const createSpy = jest.spyOn(User, 'create').mockResolvedValueOnce(createdUser);
 
@@ -165,22 +167,31 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
       });
 
       expect(res.user.role).toBe('factory');
+      // Sans OTP : token immédiat pour un compte actif, numéro vérifié.
+      expect(res.token).toBe('factory-token');
+      expect(res.pendingValidation).toBe(false);
       expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
         role: 'factory',
         email: 'usine@test.gn',
+        isPhoneVerified: true,
         location: expect.objectContaining({
           type: 'Point',
           coordinates: [-13.677, 9.537]
         })
       }));
+      expect(createSpy.mock.calls[0][0].otp).toBeUndefined();
 
       findOneSpy.mockRestore();
       createSpy.mockRestore();
     });
 
-    test('authService.verifyOTP does not issue JWT for inactive PME/ZTT', async () => {
+    test('authService.register does not issue JWT for PME pending mairie validation', async () => {
       const User = require('../models/User.model');
       const authService = require('../services/auth.service');
+
+      const findOneSpy = jest.spyOn(User, 'findOne')
+        .mockResolvedValueOnce(null) // phone check
+        .mockResolvedValueOnce(null); // email check
 
       const pendingPme = {
         _id: new mongoose.Types.ObjectId(),
@@ -189,19 +200,66 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
         role: 'pme',
         isActive: false,
         validationStatus: 'pending',
-        isPhoneVerified: false,
-        otp: { code: '123456', expiresAt: new Date(Date.now() + 60000) },
+        isPhoneVerified: true,
         save: jest.fn().mockResolvedValue(true),
         generateToken: jest.fn().mockReturnValue('SHOULD_NOT_BE_CALLED')
       };
+      const createSpy = jest.spyOn(User, 'create').mockResolvedValueOnce(pendingPme);
+      // Routage mairie : aucune mairie, aucun admin à notifier.
+      const findSpy = jest.spyOn(User, 'find').mockResolvedValue([]);
 
-      const spy = jest.spyOn(User, 'findOne').mockReturnValueOnce({ select: jest.fn().mockResolvedValue(pendingPme) });
-      const res = await authService.verifyOTP('622000111', '123456');
+      const res = await authService.register({
+        name: 'PME Attente',
+        phone: '622000111',
+        email: 'pme-attente@test.gn',
+        role: 'pme',
+        password: 'secret123',
+        location: { commune: 'Labé Centre' }
+      });
 
       expect(res.token).toBeNull();
       expect(res.pendingValidation).toBe(true);
+      expect(res.message).toContain('en attente de validation par la Mairie');
       expect(pendingPme.generateToken).not.toHaveBeenCalled();
-      expect(pendingPme.isPhoneVerified).toBe(true);
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({
+        role: 'pme',
+        isActive: false,
+        validationStatus: 'pending',
+        isPhoneVerified: true
+      }));
+
+      findOneSpy.mockRestore();
+      createSpy.mockRestore();
+      findSpy.mockRestore();
+    });
+
+    test('authService.login accepts legacy unverified account and marks it verified', async () => {
+      const User = require('../models/User.model');
+      const authService = require('../services/auth.service');
+
+      const legacyUser = {
+        _id: new mongoose.Types.ObjectId(),
+        name: 'Citoyen Legacy',
+        phone: '622000222',
+        role: 'citizen',
+        isActive: true,
+        validationStatus: 'approved',
+        isPhoneVerified: false,
+        password: 'hashed',
+        comparePassword: jest.fn().mockResolvedValue(true),
+        save: jest.fn().mockResolvedValue(true),
+        generateToken: jest.fn().mockReturnValue('legacy-token')
+      };
+      const spy = jest.spyOn(User, 'findOne').mockReturnValueOnce({
+        select: jest.fn().mockResolvedValue(legacyUser)
+      });
+
+      const res = await authService.login('622000222', 'secret123');
+
+      expect(res.token).toBe('legacy-token');
+      expect(res.user.isPhoneVerified).toBe(true);
+      expect(legacyUser.isPhoneVerified).toBe(true);
+      expect(legacyUser.save).toHaveBeenCalled();
       spy.mockRestore();
     });
   });
@@ -219,7 +277,7 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
         isActive: false,
         validationStatus: 'pending',
         pmeInfo: { validationStatus: 'pending' },
-        otp: { code: '999999' },
+        isPhoneVerified: false,
         save: jest.fn().mockResolvedValue(true)
       };
 
@@ -233,14 +291,14 @@ describe('Module 1 — Auth, Security, Admin & Notifications', () => {
         name: 'New PME',
         validationStatus: 'approved',
         isActive: true,
-        otp: { code: '000000' }, // non-whitelisted
+        isPhoneVerified: true, // non-whitelisted
         __v: 99 // non-whitelisted
       });
 
       expect(mockDoc.name).toBe('New PME');
       expect(mockDoc.validationStatus).toBe('approved');
       expect(mockDoc.pmeInfo.validationStatus).toBe('approved');
-      expect(mockDoc.otp).toEqual({ code: '999999' });
+      expect(mockDoc.isPhoneVerified).toBe(false);
       expect(mockDoc.__v).toBeUndefined();
       expect(mockDoc.save).toHaveBeenCalledTimes(1);
 
